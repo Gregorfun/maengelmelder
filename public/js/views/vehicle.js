@@ -494,7 +494,8 @@ async function mountFile(root, route, ctx, vehicleId) {
       api(`/vehicles/${vehicleId}/kb/docs`),
       file.counts.messages ? api(`/vehicles/${vehicleId}/kb/messages?q=${encodeURIComponent(state.msgQ)}`) : { messages: [] },
     ]);
-    const manuals = documents.filter((d) => !d.document.startsWith('schaltplan'));
+    // Schaltpläne und Original-BMK-Listen haben eigene Reiter (Schaltplan, Bauteile)
+    const manuals = documents.filter((d) => !d.document.startsWith('schaltplan') && !d.document.startsWith('bauteilliste'));
     let hits = null;
     if (state.docQ) hits = (await api(`/vehicles/${vehicleId}/kb/search?q=${encodeURIComponent(state.docQ)}&doc=${encodeURIComponent(state.docScope)}`)).hits;
     setHtml(body, html`
@@ -502,7 +503,7 @@ async function mountFile(root, route, ctx, vehicleId) {
         <input type="search" name="q" value="${state.docQ}" placeholder="Volltextsuche in Handbüchern (z. B. Abstützung Druck)" aria-label="Handbücher durchsuchen">
         <select name="doc" aria-label="Dokument">
           <option value="">alle Dokumente</option>
-          ${documents.map((d) => html`<option value="${d.model}/${d.document}" ${state.docScope === `${d.model}/${d.document}` ? html`selected` : ''}>${d.title}${d.training ? ' (Schulung)' : ''}</option>`)}
+          ${documents.filter((d) => !d.document.startsWith('bauteilliste')).map((d) => html`<option value="${d.model}/${d.document}" ${state.docScope === `${d.model}/${d.document}` ? html`selected` : ''}>${d.title}${d.training ? ' (Schulung)' : ''}</option>`)}
         </select>
         <button class="btn" type="submit">Suchen</button>
       </form>
