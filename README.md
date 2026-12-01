@@ -67,6 +67,8 @@ Eingang Werkstatt ──► Auftrag erstellen ──► Offen → In Arbeit → 
 - Ein abgeschlossener Auftrag wird automatisch Eintrag der Reparaturhistorie (Mängel, Abschlussbericht, Teile, Stunden)
 - Fehlercodes, Schaltpläne, Bauteile, Handbücher (nur lesend, Herstellerdaten)
 - **KI-Reparaturvorschlag** im Auftrag (optional, mit Anthropic-API-Schlüssel)
+- **🔧 Fehlercode-Hilfe** im Auftrag und in der Fahrzeugakte: Herstellertext zerlegt, Fehlerart, Prüfschritte zum Abhaken,
+  Messpunkt, Schaltplan, Handbuchseiten und die Erfahrung der eigenen Werkstatt (ohne KI)
 
 **Dispo**
 - Werkstatt erstellt aus der Akte den **Mängelbericht auf der Firmenvorlage** (PDF, vorausgefüllt aus den offenen Meldungen, Fotos als Zusatzseiten) und übergibt ihn mit geschätzter Dauer
@@ -408,6 +410,27 @@ und legt sie unter `data/cache/seiten/` ab.
   unverändert. Die Antwort (Ursachen mit Wahrscheinlichkeit, Prüfschritte, Teile, Sicherheitshinweise) ist
   als Vorschlag gekennzeichnet und wird nicht gespeichert. Modell: `AI_MODEL` (Standard `claude-opus-5-5`).
 
+### Fehlercode-Hilfe
+
+Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), zeigt der Auftrag den Abschnitt
+**„🔧 Fehlercode-Hilfe“** – auch für Mechaniker. Dieselbe Karte erscheint in der Fahrzeugakte unter „Fehlercodes“.
+
+- **Herstellertext zerlegt** (`server/repair-help.js`): Auswirkung, Abhilfe als einzelne Schritte, Servicenummer,
+  Steuergerät bzw. Messpunkt, Klasse (E = Fehler, B = Bedienmeldung), bei Motor/Getriebe SPN/FMI nach SAE J1939.
+  Die Auswirkung wird grob eingestuft („Funktion eingeschränkt“ / „Nur Fehlerspeicher“).
+- **Fehlerart und Prüfablauf:** Kurzschluss nach Masse/Plus, Leitung unterbrochen, CAN-Bus, LSB-Teilnehmer,
+  Software, Versorgung, Ausgang/Strom, Temperatur, Druck, AdBlue/SCR, Kalibrierung, Signal, Steuergerät intern,
+  Bedienmeldung. Zu jeder Art gibt es einen festen Ablauf aus allgemeiner Werkstattpraxis (z. B. CAN: 60 Ω
+  zwischen High und Low). Die Herstellerschritte stehen immer zuerst und sind markiert.
+- **Abhaken:** Die Haken bleiben auf dem Gerät gespeichert; „Abgehakte Schritte in den Abschlussbericht
+  übernehmen“ schreibt sie als Liste in den Bericht.
+- **Erfahrung:** Beim Abschluss fragt der Auftrag je Code (freiwillig) „Ursache war“, „Getauschtes Teil“ und
+  „Fehler danach weg?“. Beim nächsten Auftrag mit demselben Code und Kranmodell steht oben auf der Karte z. B.
+  „Stecker am Geber korrodiert – 3×, 3× danach behoben“. Dazu Einträge der Reparaturhistorie, die den Code nennen.
+- **Handbuchseiten:** Stichwortsuche im Diagnosehandbuch und in den LICCON-Test-/Einstellprogrammen des Modells.
+
+Die Prüfabläufe ersetzen keine Herstellervorgaben; Sicherheitseinrichtungen werden in keinem Schritt überbrückt.
+
 ### Fahrzeugseite nach dem QR-Scan
 
 Oben in der App ist für alle Rollen der Knopf **„📷 Scannen“**. Er liest den QR-Code
@@ -616,6 +639,7 @@ test/              automatisierte Tests
 | `dispo_requests`, `appointments` | Mängelberichte an die Dispo, Terminvorschläge (ab Schema 4) |
 | `messages` | Posteingang je Benutzer: Art, Titel, Text, Ziel-Route, gelesen (ab Schema 5) |
 | `report_analyses` | Fehleranalyse je Meldung (Fakten, KI-Vorschlag); `users.is_meister`, Rolle `mechaniker` (ab Schema 6) |
+| `repair_findings` | Erfahrung zu Fehlercodes beim Abschluss: Ursache, getauschtes Teil, Fehler danach weg (ab Schema 7) |
 | `schema_version` | Schema-Version für Migrationen |
 
 ### REST-API (`/api`, JSON)

@@ -11,7 +11,7 @@ export const USER_REFS = [
   ['materials', 'created_by'], ['order_events', 'user_id'],
   ['legacy_repairs', 'created_by'], ['legacy_documents', 'created_by'],
   ['dispo_requests', 'created_by'], ['appointments', 'created_by'], ['appointments', 'decided_by'],
-  ['messages', 'user_id'], ['report_analyses', 'created_by'],
+  ['messages', 'user_id'], ['report_analyses', 'created_by'], ['repair_findings', 'created_by'],
 ];
 
 const RANK = { fahrer: 1, mechaniker: 2, werkstatt: 3, admin: 4 };

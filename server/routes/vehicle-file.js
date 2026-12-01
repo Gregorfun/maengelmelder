@@ -5,10 +5,11 @@ import { hasRole, requireRole } from '../auth.js';
 import { HttpError, id, notFound, text } from '../http.js';
 import { getVehicle, likePattern, listOrders, listReports } from '../services.js';
 import {
-  bmkRefs, codesInText, componentName, documentsForVehicle, kbModels, measuringPoint, modelsForVehicle, sheetTitle,
+  codesInText, componentName, documentsForVehicle, kbModels, modelsForVehicle, sheetTitle,
   syncInfo,
 } from '../legacy.js';
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
+import { errorCard, errorDetails, helpFor } from '../repair-help.js';
 import { AREAS } from '../../public/js/constants.js';
 
 const RANK = `CASE r.readiness WHEN 'nicht' THEN 0 WHEN 'eingeschraenkt' THEN 1 ELSE 2 END`;
@@ -203,34 +204,10 @@ export function vehicleFileRoutes({ db, config }) {
 
   // ------------------------------------------------------------ Wissensdaten
 
-  function errorJson(e, ctx) {
-    const point = measuringPoint(e.long_text);
-    const refs = bmkRefs(`${e.short_text || ''} ${e.long_text || ''}`);
-    const cond = [];
-    const params = [e.crane_model];
-    if (refs.length) {
-      cond.push(`bmk IN (${refs.map(() => '?').join(',')})`);
-      params.push(...refs);
-    }
-    if (e.lsb_key) {
-      cond.push('lsb_key = ?');
-      params.push(e.lsb_key);
-    }
-    const components = cond.length
-      ? db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND (${cond.join(' OR ')}) ORDER BY bmk LIMIT 8`).all(...params)
-      : [];
-    let diagram = null;
-    if (point?.sheet_key) {
-      const doc = ctx.schematic && ctx.schematic.model === e.crane_model ? ctx.schematic.document : 'schaltplan';
-      diagram = db.prepare('SELECT id FROM kb_pages WHERE crane_model = ? AND document = ? AND sheet_key = ? ORDER BY page_no LIMIT 1')
-        .pluck().get(e.crane_model, doc, point.sheet_key) ?? null;
-    }
-    return {
-      id: e.id, model: e.crane_model, code: e.code, short_text: e.short_text, long_text: e.long_text,
-      connector: e.connector, sheet: e.sheet, lsb_address: e.lsb_address,
-      measuring_point: point, diagram_page_id: diagram,
-      components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area })),
-    };
+  // Fehlercode mit Reparaturhilfe. Handbuchseiten und eigene Erfahrung nur für die ersten
+  // Treffer (Stichwortsuchen liefern bis zu 50 Einträge).
+  function errorJson(e, ctx, full = true) {
+    return full ? errorCard(db, e, ctx.schematic) : { ...errorDetails(db, e, ctx.schematic), help: helpFor(e) };
   }
 
   r.get('/:id/kb/errors', workshop, (req, res) => {
@@ -256,7 +233,7 @@ export function vehicleFileRoutes({ db, config }) {
           .all(...ctx.models, ...mentioned)
         : [];
     }
-    res.json({ models: ctx.models, mentioned, errors: rows.map((e) => errorJson(e, ctx)) });
+    res.json({ models: ctx.models, mentioned, errors: rows.map((e, i) => errorJson(e, ctx, i < 5)) });
   });
 
   r.get('/:id/kb/components', workshop, (req, res) => {

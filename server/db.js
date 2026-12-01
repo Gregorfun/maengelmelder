@@ -432,6 +432,22 @@ const MIGRATIONS = [
   );
   `,
   },
+  // v7: Reparaturhilfe – Erfahrung zu Fehlercodes, erfasst beim Abschluss eines Auftrags
+  `
+  CREATE TABLE repair_findings (
+    id           INTEGER PRIMARY KEY,
+    order_id     INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    code         TEXT NOT NULL,
+    crane_model  TEXT,
+    cause        TEXT,
+    part         TEXT,
+    resolved     INTEGER CHECK (resolved IN (0, 1)),
+    created_by   INTEGER NOT NULL REFERENCES users(id),
+    created_at   TEXT NOT NULL,
+    UNIQUE (order_id, code)
+  );
+  CREATE INDEX idx_repair_findings_code ON repair_findings(code, crane_model);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

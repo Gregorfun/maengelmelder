@@ -5,6 +5,10 @@ import {
   analysisView, areaChips, fileThumbs, orderStatusBadge, readinessBadge, reportMeta, typeLabel,
 } from '../components.js';
 import { confirmDialog } from '../dialog.js';
+import {
+  checkedStepsText, errorHelpCard, findingsForm, findingsView, loadChecks, saveChecks,
+} from '../repair-help-view.js';
+import { openPageViewer } from './page-viewer.js';
 import { $, fmtDateTime, fmtNum, fmtYmd, html, setHtml, toast, todayYmd } from '../util.js';
 
 let mechanicsCache = null;
@@ -22,6 +26,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
   let draft = null; // ungespeicherter Abschlussbericht
   let busy = false;
   let ai = null; // { loading } | { data } | { error } – KI-Vorschlag bleibt beim Neuzeichnen erhalten
+  let findingsDraft = {}; // Angaben zu den Fehlercodes beim Abschluss – bleiben beim Neuzeichnen erhalten
 
   panel.hidden = false;
   backdrop.hidden = false;
@@ -41,6 +46,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
     const scroll = body ? body.scrollTop : 0;
     const textarea = $('textarea[name=final_report]', panel);
     if (textarea) draft = textarea.value;
+    findingsDraft = readFindings();
     const done = order.status === 'erledigt';
     const reportText = draft ?? order.final_report;
 
@@ -101,6 +107,12 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
           <h3>Fehleranalyse</h3>
           ${order.analyses.map((a) => analysisView(a, { reportNumber: order.reports.find((r) => r.id === a.report_id)?.number }))}
         </section>` : ''}
+        ${order.error_help?.length ? html`<section class="ai-box">
+          <h3>🔧 Fehlercode-Hilfe</h3>
+          <p class="small muted">Aus den Herstellerdaten, allgemeinen Prüfabläufen und der Erfahrung der Werkstatt. Haken bleiben auf diesem Gerät gespeichert.</p>
+          <div class="stack">${order.error_help.map((c) => errorHelpCard(c, { act: 'data-panel', checks: loadChecks(order.id, c.code), disabled: done }))}</div>
+          ${done ? '' : html`<div class="row"><button class="btn btn-sm" data-panel="hilfe-bericht">Abgehakte Schritte in den Abschlussbericht übernehmen</button></div>`}
+        </section>` : ''}
         ${config.ai_enabled && order.reports.length ? aiSection() : ''}
 
         <section>
@@ -148,9 +160,11 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
 
         <section>
           <h3>Abschlussbericht</h3>
-          ${done ? html`<div class="card pre">${order.final_report}</div>` : html`
+          ${done ? html`<div class="card pre">${order.final_report}</div>
+            ${order.findings?.length ? findingsView(order.findings) : ''}` : html`
             <label class="field"><span class="sr-only">Abschlussbericht</span>
               <textarea name="final_report" rows="5" maxlength="10000" placeholder="Was wurde gemacht? Ergebnis, Prüfungen, Hinweise …">${reportText}</textarea></label>
+            ${order.error_help?.length ? findingsForm(order.error_help, findingsDraft, order.materials) : ''}
             <div class="row">
               <button class="btn" data-panel="save-report">Entwurf speichern</button>
               <button class="btn btn-primary" data-panel="complete">✅ Auftrag abschließen</button>
@@ -171,7 +185,8 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
     busy = true;
     try {
       const res = await fn();
-      if (res?.order?.reports) order = res.order;
+      // Änderungen liefern den Auftrag ohne Reparaturhilfe und Rechte – die bleiben erhalten
+      if (res?.order?.reports) order = { ...order, ...res.order };
       else await load().catch(() => {});
       render(await mechanics());
       if (okMsg) toast(okMsg, 'ok');
@@ -186,6 +201,16 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
   }
 
   const patch = (body) => api(`/orders/${orderId}`, { method: 'PATCH', body });
+
+  /** Angaben aus den Feldern „Ursache war …“ (nur ausgefüllte). */
+  function readFindings() {
+    const out = {};
+    for (const fs of panel.querySelectorAll('.hilfe-fund')) {
+      const get = (n) => fs.querySelector(`[name=${n}]`)?.value.trim() || '';
+      out[fs.dataset.code] = { cause: get('cause'), part: get('part'), resolved: get('resolved') };
+    }
+    return Object.keys(out).length ? out : findingsDraft;
+  }
 
   function close() {
     panel.hidden = true;
@@ -245,6 +270,21 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
     const a = el.dataset.panel;
     if (a === 'close') onClose?.();
     else if (a === 'ai') requestSuggestion();
+    else if (a === 'page') openPageViewer(Number(el.dataset.id));
+    else if (a === 'hilfe-bericht') {
+      const textValue = checkedStepsText(order.error_help, (code) => loadChecks(order.id, code));
+      if (!textValue) {
+        toast('Noch keine Prüfschritte abgehakt.', 'info');
+        return;
+      }
+      const ta = $('textarea[name=final_report]', panel);
+      ta.value = ta.value.trim() ? `${ta.value.trim()}
+
+${textValue}` : textValue;
+      draft = ta.value;
+      ta.focus();
+      toast('In den Abschlussbericht übernommen – bitte noch ergänzen und speichern.', 'ok');
+    }
     else if (a === 'status') {
       await run(() => patch({ status: el.dataset.status }), `Status: ${labelOf(ORDER_STATUS, el.dataset.status)}`);
     } else if (a === 'del-time') {
@@ -270,13 +310,29 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
         { title: 'Auftrag abschließen', okLabel: 'Abschließen' },
       );
       if (ok) {
-        draft = null;
-        await run(() => api(`/orders/${orderId}/complete`, { method: 'POST', body: { final_report: value } }), 'Auftrag abgeschlossen.');
+        const findings = Object.entries(readFindings()).map(([code, f]) => ({ code, ...f }))
+          .filter((f) => f.cause || f.part || f.resolved);
+        const body = { final_report: value };
+        if (findings.length) body.findings = findings;
+        // Antwort ohne Reparaturhilfe → run() lädt den Auftrag neu (mit erfassten Angaben)
+        if (await run(() => api(`/orders/${orderId}/complete`, { method: 'POST', body }).then(() => null), 'Auftrag abgeschlossen.')) {
+          draft = null;
+          findingsDraft = {};
+          for (const c of order.error_help || []) saveChecks(order.id, c.code, new Set());
+        }
       }
     }
   }
 
   async function onChange(e) {
+    if (e.target.matches('[data-hilfe-check]')) {
+      const code = e.target.dataset.hilfeCheck;
+      const checks = loadChecks(orderId, code);
+      if (e.target.checked) checks.add(Number(e.target.value));
+      else checks.delete(Number(e.target.value));
+      saveChecks(orderId, code, checks);
+      return;
+    }
     if (e.target.matches('[data-panel=planned]')) {
       const v = e.target.value;
       await run(() => patch({ planned_date: v || null }), v ? 'Termin gespeichert.' : 'Termin entfernt.');

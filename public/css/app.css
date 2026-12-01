@@ -657,3 +657,20 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .small-head { font-size: 1rem; margin: 1.2rem 0 .5rem; }
 .meister-check { display: flex; gap: .3rem; align-items: center; margin-top: .3rem; white-space: nowrap; }
 .veh-plate-form input::placeholder { text-transform: none; letter-spacing: 0; font-size: .95rem; }
+
+/* Reparaturhilfe zu Fehlercodes */
+.hilfe h4 { margin: .8rem 0 .3rem; font-size: .95rem; }
+.hilfe .rc-head .badge { margin-left: .25rem; }
+.hilfe-schritte { margin: 0; padding-left: 1.4rem; display: grid; gap: .35rem; }
+.hilfe-schritte label { display: inline-flex; gap: .45rem; align-items: flex-start; cursor: pointer; }
+.hilfe-schritte input[type=checkbox] { margin-top: .2rem; width: 1.1rem; height: 1.1rem; flex: none; }
+.hilfe-schritte input:checked + span { color: var(--muted); text-decoration: line-through; }
+.hilfe-schritte .tag { font-size: .72rem; padding: 0 .35rem; border-radius: 4px; background: var(--blue-bg); color: var(--primary); white-space: nowrap; }
+.hilfe-erfahrung { margin-top: .6rem; padding: .5rem .7rem; border-radius: 8px; background: var(--green-bg); }
+.hilfe-erfahrung h4 { margin-top: 0; }
+.hilfe details { margin-top: .5rem; }
+.hilfe details summary { cursor: pointer; }
+.hilfe-abschluss { margin: .6rem 0; }
+.hilfe-fund { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .75rem; margin: .5rem 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .5rem; }
+.hilfe-fund legend { padding: 0 .3rem; }

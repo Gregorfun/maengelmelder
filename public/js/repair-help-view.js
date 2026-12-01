@@ -1,0 +1,131 @@
+// Reparaturhilfe zu Fehlercodes: Karte (Auftrag und Fahrzeugakte) und Erfassung beim Abschluss.
+import { fmtYmd, html } from './util.js';
+
+const IMPACT = {
+  stark: html`<span class="badge badge-red">Funktion eingeschränkt</span>`,
+  keine: html`<span class="badge badge-green">Nur Fehlerspeicher</span>`,
+};
+
+/** Abgehakte Prüfschritte eines Auftrags (bleiben im Browser, bis der Auftrag erledigt ist). */
+export function loadChecks(orderId, code) {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(`mm-hilfe-${orderId}-${code}`) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveChecks(orderId, code, checks) {
+  try {
+    if (checks.size) localStorage.setItem(`mm-hilfe-${orderId}-${code}`, JSON.stringify([...checks]));
+    else localStorage.removeItem(`mm-hilfe-${orderId}-${code}`);
+  } catch { /* Speicher voll oder gesperrt – Haken gehen dann beim Neuladen verloren */ }
+}
+
+function classLabel(h) {
+  if (h.fault_class === 'B') return 'Bedienmeldung (B)';
+  if (h.fault_class === 'E') return `Fehler E${h.fault_level != null ? ` ${h.fault_level}` : ''}`;
+  return null;
+}
+
+/**
+ * Karte zu einem Fehlercode.
+ * act: Attribut für Knöpfe („data-action“ in der Fahrzeugakte, „data-panel“ im Auftrag).
+ * checks: Set der abgehakten Schritte (nur im Auftrag; ohne → Liste ohne Haken).
+ */
+export function errorHelpCard(e, { act = 'data-action', checks = null, disabled = false } = {}) {
+  const h = e.help;
+  const mp = e.measuring_point;
+  const btn = (action, id, label) => html`<button type="button" class="btn btn-sm" ${act}="${action}" data-id="${id}">${label}</button>`;
+  const cls = classLabel(h);
+  const exp = e.experience;
+  return html`<article class="card kb-error hilfe" data-code="${e.code}">
+    <div class="rc-head"><span class="code">${e.code}</span><span class="muted small">${e.model}</span>
+      ${IMPACT[h.impact] || ''}${cls ? html`<span class="badge">${cls}</span>` : ''}</div>
+    <p><strong>${h.title}</strong></p>
+    ${h.types.length ? html`<div class="chips-static">${h.types.map((t) => html`<span class="chip-static">${t.label}</span>`)}</div>` : ''}
+    <dl class="kv small">
+      ${h.reaction ? html`<dt>Auswirkung</dt><dd>${h.reaction}</dd>` : ''}
+      ${h.spn != null ? html`<dt>SAE J1939</dt><dd>SPN ${h.spn} · FMI ${h.fmi}${h.fmi_text ? html` – ${h.fmi_text}` : ''}</dd>` : ''}
+      ${mp ? html`<dt>Messpunkt</dt><dd>Bauteil <strong>${mp.component}</strong>, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
+        : h.location ? html`<dt>Steuergerät / Ort</dt><dd class="mono">${h.location}</dd>` : ''}
+      ${e.connector ? html`<dt>Stecker</dt><dd>${e.connector}</dd>` : ''}
+      ${e.sheet ? html`<dt>Schaltplan-Blatt</dt><dd>${e.sheet}</dd>` : ''}
+      ${e.lsb_address ? html`<dt>LSB-Adresse</dt><dd>${e.lsb_address}</dd>` : ''}
+      ${h.service_ref ? html`<dt>Servicenummer</dt><dd class="mono">${h.service_ref}</dd>` : ''}
+    </dl>
+
+    ${exp?.causes?.length ? html`<div class="hilfe-erfahrung">
+      <h4>🧰 Erfahrung der Werkstatt (${exp.total} ${exp.total === 1 ? 'Auftrag' : 'Aufträge'})</h4>
+      <ul class="plain">${exp.causes.map((c) => html`<li><strong>${c.cause}</strong> – ${c.count}×${c.resolved ? html`, ${c.resolved}× danach behoben` : ''}
+        ${c.parts.length ? html`<span class="small muted"> · Teil: ${c.parts.join(', ')}</span>` : ''}</li>`)}</ul>
+    </div>` : ''}
+
+    ${h.checklist.length ? html`<h4>Prüfschritte</h4>
+      <ol class="hilfe-schritte">${h.checklist.map((c, i) => html`<li class="${c.source === 'hersteller' ? 'hersteller' : ''}">
+        ${checks ? html`<label><input type="checkbox" data-hilfe-check="${e.code}" value="${i}" ${checks.has(i) ? html`checked` : ''} ${disabled ? html`disabled` : ''}>
+          <span>${c.text}</span></label>` : c.text}
+        ${c.source === 'hersteller' ? html` <span class="tag">Hersteller</span>` : ''}</li>`)}</ol>
+      <p class="small muted">⚠ ${h.safety}</p>`
+    : html`<p class="small muted">Zu diesem Code gibt es keine Prüfschritte.</p>`}
+
+    ${e.components?.length ? html`<div class="chips-static">${e.components.map((c) => html`<span class="chip-static" title="${c.area || ''}"><strong>${c.bmk}</strong> ${c.name}</span>`)}</div>` : ''}
+    ${e.diagram_page_id || e.manual_pages?.length ? html`<div class="rc-actions">
+      ${e.diagram_page_id ? btn('page', e.diagram_page_id, `📐 Schaltplan Blatt ${mp?.sheet_key || ''}`) : ''}
+      ${(e.manual_pages || []).map((p) => btn('page', p.id, `📖 ${p.title} S. ${p.page_no}`))}
+    </div>` : ''}
+
+    ${exp?.history?.length ? html`<details class="hilfe-historie"><summary>Historie mit diesem Code (${exp.history.length})</summary>
+      <ul class="plain small">${exp.history.map((x) => html`<li><strong>${x.date ? fmtYmd(x.date) : 'ohne Datum'}</strong> · Fzg. ${x.vehicle_number} – ${x.description}
+        ${x.parts ? html`<span class="muted"> · Teile: ${x.parts}</span>` : ''}</li>`)}</ul></details>` : ''}
+    ${e.long_text ? html`<details><summary class="small">Herstellertext</summary><p class="pre small">${e.long_text}</p></details>` : ''}
+  </article>`;
+}
+
+/**
+ * Felder beim Abschluss: je Code Ursache, getauschtes Teil, ob der Fehler danach weg war.
+ * values: { [code]: { cause, part, resolved } } – bleibt beim Neuzeichnen erhalten.
+ */
+export function findingsForm(cards, values, materials = []) {
+  const parts = [...new Set(materials.map((m) => m.name))];
+  return html`<div class="hilfe-abschluss">
+    <p class="small muted">Was war die Ursache? Die Angaben erscheinen beim nächsten Auftrag mit diesem Code als Erfahrung der Werkstatt (freiwillig).</p>
+    ${cards.map((c) => {
+      const v = values[c.code] || {};
+      return html`<fieldset class="hilfe-fund" data-code="${c.code}">
+        <legend><span class="mono">${c.code}</span> <span class="small muted">${c.help.title}</span></legend>
+        <label class="field"><span>Ursache war</span>
+          <input name="cause" maxlength="300" list="hilfe-ursachen-${c.code}" value="${v.cause || ''}" placeholder="z. B. Stecker korrodiert"></label>
+        <datalist id="hilfe-ursachen-${c.code}">
+          ${(c.experience?.causes || []).map((x) => html`<option value="${x.cause}"></option>`)}
+          ${c.help.checklist.map((x) => html`<option value="${x.text}"></option>`)}
+        </datalist>
+        <label class="field"><span>Getauschtes Teil</span>
+          <input name="part" maxlength="200" list="hilfe-teile" value="${v.part || ''}" placeholder="leer, wenn nichts getauscht"></label>
+        <label class="field"><span>Fehler danach weg?</span>
+          <select name="resolved">
+            ${[['', '– bitte wählen –'], ['ja', 'Ja'], ['nein', 'Nein'], ['unbekannt', 'Weiß nicht']].map(([k, l]) => html`<option value="${k}" ${(v.resolved || '') === k ? html`selected` : ''}>${l}</option>`)}
+          </select></label>
+      </fieldset>`;
+    })}
+    <datalist id="hilfe-teile">${parts.map((p) => html`<option value="${p}"></option>`)}</datalist>
+  </div>`;
+}
+
+/** Erfasste Angaben eines erledigten Auftrags. */
+export function findingsView(findings) {
+  const res = { ja: 'Fehler danach weg', nein: 'Fehler blieb', unbekannt: 'Ergebnis unbekannt' };
+  return html`<ul class="plain hilfe-abschluss">${findings.map((f) => html`<li><strong class="mono">${f.code}</strong>
+    ${f.cause ? html` – Ursache: ${f.cause}` : ''}${f.part ? html` · Teil: ${f.part}` : ''} · <span class="muted">${res[f.resolved]}</span></li>`)}</ul>`;
+}
+
+/** Abgehakte Schritte als Text für den Abschlussbericht. */
+export function checkedStepsText(cards, checksFor) {
+  const lines = [];
+  for (const c of cards) {
+    const checks = checksFor(c.code);
+    const done = c.help.checklist.filter((_, i) => checks.has(i)).map((x) => `- ${x.text}`);
+    if (done.length) lines.push(`Fehlercode ${c.code} – geprüft:`, ...done);
+  }
+  return lines.join('\n');
+}

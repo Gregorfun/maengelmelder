@@ -8,6 +8,7 @@ import {
 import { ORDER_STATUS, labelOf } from '../../public/js/constants.js';
 import { buildCase, suggestRepair } from '../ai.js';
 import { notify, orderRouteFor } from '../notify.js';
+import { cleanFindings, errorCardsForOrder, findingsForOrder, saveFindings } from '../repair-help.js';
 import { appLink } from '../telegram.js';
 
 const DONE_DAYS = 30;
@@ -124,6 +125,9 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     const order = getOrderDetail(db, orderId);
     order.can_assign = isMeister(req.user);
     order.can_plan = hasRole(req.user, 'werkstatt');
+    // Reparaturhilfe zu den Fehlercodes in den Meldungen und beim Abschluss erfasste Erfahrung
+    order.error_help = errorCardsForOrder(db, orderId);
+    order.findings = findingsForOrder(db, orderId);
     res.json({ order });
   });
 
@@ -201,6 +205,7 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     const orderId = id(req.params.id, 'Auftrag');
     const order = loadOpen(orderId, req);
     const report = text(req.body?.final_report ?? order.final_report, 'Abschlussbericht', { required: true, min: 3, max: 10000 });
+    const findings = req.body?.findings == null ? [] : cleanFindings(req.body.findings, errorCardsForOrder(db, orderId));
     db.transaction(() => {
       const now = nowIso();
       const info = db.prepare(`
@@ -212,6 +217,10 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
         WHERE order_id = ? AND status = 'auftrag'`).run(now, now, orderId).changes;
       addOrderEvent(db, orderId, req.user.id, `Auftrag abgeschlossen – ${fixed} Meldung(en) behoben`);
       addHistoryEntry(db, orderId, req.user.id, report, now);
+      if (findings.length) {
+        saveFindings(db, orderId, req.user.id, findings, now);
+        addOrderEvent(db, orderId, req.user.id, `Erfahrung zu Fehlercode ${findings.map((f) => f.code).join(', ')} erfasst`);
+      }
     })();
     const o = orderInfo(orderId);
     const reporters = db.prepare('SELECT DISTINCT reporter_id FROM reports WHERE order_id = ?').pluck().all(orderId);

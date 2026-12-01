@@ -15,6 +15,7 @@ import {
 import { confirmDialog, formDialog } from '../dialog.js';
 import { openOrderPanel } from './order-panel.js';
 import { openPageViewer } from './page-viewer.js';
+import { errorHelpCard } from '../repair-help-view.js';
 
 const SOURCE_LABEL = { auftrag: 'aus Auftrag', hand: 'von Hand', meldung: 'aus Meldung' };
 
@@ -408,19 +409,7 @@ async function mountFile(root, route, ctx, vehicleId) {
       </form>
       <p class="muted small">Herstellerdaten: ${data.models.join(', ')}.
         ${!state.errorQ ? (data.mentioned.length ? html`In offenen Meldungen erwähnte Codes: <strong>${data.mentioned.join(', ')}</strong>.` : 'In den offenen Meldungen wird kein Fehlercode erwähnt – bitte suchen.') : ''}</p>
-      ${data.errors.length ? html`<div class="stack">${data.errors.map((e) => html`<article class="card kb-error">
-        <div class="rc-head"><span class="code">${e.code}</span><span class="muted small">${e.model}</span></div>
-        <p><strong>${e.short_text}</strong></p>
-        ${e.long_text ? html`<p class="pre small">${e.long_text}</p>` : ''}
-        <dl class="kv small">
-          ${e.connector ? html`<dt>Stecker</dt><dd>${e.connector}</dd>` : ''}
-          ${e.sheet ? html`<dt>Schaltplan-Blatt</dt><dd>${e.sheet}</dd>` : ''}
-          ${e.lsb_address ? html`<dt>LSB-Adresse</dt><dd>${e.lsb_address}</dd>` : ''}
-          ${e.measuring_point ? html`<dt>Messpunkt</dt><dd>Bauteil <strong>${e.measuring_point.component}</strong>, Stecker ${e.measuring_point.connector}${e.measuring_point.pin ? html`, Pin ${e.measuring_point.pin}` : ''}${e.measuring_point.sheet ? html` – ${e.measuring_point.wagon}, Blatt ${e.measuring_point.sheet}, Feld ${e.measuring_point.field}` : ''}</dd>` : ''}
-        </dl>
-        ${e.components.length ? html`<div class="chips-static">${e.components.map((c) => html`<span class="chip-static" title="${c.area || ''}"><strong>${c.bmk}</strong> ${c.name}</span>`)}</div>` : ''}
-        ${e.diagram_page_id ? html`<div class="rc-actions"><button class="btn btn-sm" data-action="page" data-id="${e.diagram_page_id}">📐 Schaltplan Blatt ${e.measuring_point.sheet_key} öffnen</button></div>` : ''}
-      </article>`)}</div>` : state.errorQ ? html`<div class="card empty"><p>Kein Eintrag gefunden.</p></div>` : ''}`);
+      ${data.errors.length ? html`<div class="stack">${data.errors.map((e) => errorHelpCard(e))}</div>` : state.errorQ ? html`<div class="card empty"><p>Kein Eintrag gefunden.</p></div>` : ''}`);
   }
 
   async function renderSchaltplan() {
