@@ -474,7 +474,9 @@ async function mountFile(root, route, ctx, vehicleId) {
         <input type="search" name="q" value="${state.compQ}" placeholder="BMK (z. B. A361, B205) oder Bezeichnung" aria-label="Bauteil suchen">
         <button class="btn" type="submit">Suchen</button>
       </form>
-      <div class="table-wrap"><table class="data responsive">
+      <details class="card msg" ${state.compQ ? html`open` : ''}>
+        <summary><strong>${state.compQ ? 'Treffer' : 'Einzelne Bauteile'}</strong> <span class="muted small">(${components.length}${components.length >= 150 ? '+' : ''})</span></summary>
+      ${components.length ? html`<div class="table-wrap"><table class="data responsive">
         <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>LSB</th></tr></thead>
         <tbody>${components.map((c) => html`<tr>
           <td data-label="BMK" class="mono"><strong>${c.bmk}</strong></td>
@@ -482,8 +484,9 @@ async function mountFile(root, route, ctx, vehicleId) {
           <td data-label="Bereich">${c.area || '–'}</td>
           <td data-label="Wagen">${c.wagon === 'oberwagen' ? 'Oberwagen' : c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon || '–'}</td>
           <td data-label="LSB">${c.lsb_address || '–'}</td></tr>`)}</tbody>
-      </table></div>
-      ${components.length >= 150 ? html`<p class="muted small">Es werden die ersten 150 Treffer gezeigt – bitte Suche eingrenzen.</p>` : ''}`);
+      </table></div>` : html`<p class="muted">Keine Treffer.</p>`}
+      ${components.length >= 150 ? html`<p class="muted small">Es werden die ersten 150 Treffer gezeigt – bitte Suche eingrenzen.</p>` : ''}
+      </details>`);
   }
 
   async function renderHandbuecher() {
