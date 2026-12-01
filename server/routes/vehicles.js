@@ -1,0 +1,109 @@
+import { Router } from 'express';
+import QRCode from 'qrcode';
+import { hasRole, requireRole } from '../auth.js';
+import { HttpError, bool, id, notFound, number, oneOf, text, vehicleNumber } from '../http.js';
+import { getVehicle, listVehicles, nowIso } from '../services.js';
+import { importFleet } from '../fleet.js';
+import { VEHICLE_TYPES, keysOf } from '../../public/js/constants.js';
+
+const TYPE_KEYS = keysOf(VEHICLE_TYPES);
+
+export function vehicleUrl(config, number) {
+  return `${config.baseUrl}/?v=${encodeURIComponent(number)}`;
+}
+
+export default function vehicleRoutes({ db, config }) {
+  const r = Router();
+  const admin = requireRole('admin');
+
+  r.get('/', requireRole('fahrer'), (req, res) => {
+    const includeInactive = bool(req.query.all) && hasRole(req.user, 'werkstatt');
+    res.json({ vehicles: listVehicles(db, { includeInactive }) });
+  });
+
+  // Fuhrpark-Stammdaten (FIN, Baujahr, Standort, Notizen) – nur übernehmen, was mitgeschickt wurde
+  function masterData(b, v = {}) {
+    const pick = (key, fn) => (b[key] !== undefined ? fn(b[key]) : v[key]);
+    return {
+      vin: pick('vin', (x) => text(x, 'Fahrgestellnummer', { max: 40 }).toUpperCase()) ?? '',
+      year_built: pick('year_built', (x) => number(x, 'Baujahr', { integer: true, min: 1900, max: 2100 })) ?? null,
+      location: pick('location', (x) => text(x, 'Standort', { max: 100 })) ?? '',
+      notes: pick('notes', (x) => text(x, 'Notizen', { max: 2000 })) ?? '',
+    };
+  }
+
+  r.post('/', admin, (req, res) => {
+    const b = req.body ?? {};
+    const nr = vehicleNumber(b.number);
+    if (db.prepare('SELECT 1 FROM vehicles WHERE number = ?').get(nr)) {
+      throw new HttpError(409, `Die Fahrzeugnummer „${nr}“ ist schon vergeben.`);
+    }
+    const m = masterData(b);
+    const now = nowIso();
+    const info = db.prepare(`
+      INSERT INTO vehicles (number, name, plate, type, active, vin, year_built, location, notes, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      nr,
+      text(b.name, 'Bezeichnung', { required: true, max: 120 }),
+      text(b.plate, 'Kennzeichen', { max: 20 }).toUpperCase(),
+      oneOf(b.type, 'Fahrzeugtyp', TYPE_KEYS),
+      b.active === undefined || bool(b.active) ? 1 : 0,
+      m.vin, m.year_built, m.location, m.notes,
+      now, now,
+    );
+    res.status(201).json({ vehicle: getVehicle(db, info.lastInsertRowid) });
+  });
+
+  // Fuhrpark aus CSV übernehmen (Export der Werkstatt-Plattform). dry_run = nur prüfen.
+  r.post('/import', admin, (req, res) => {
+    const b = req.body ?? {};
+    if (typeof b.csv !== 'string' || !b.csv.trim()) throw new HttpError(400, 'Keine CSV-Daten übermittelt.');
+    const result = importFleet(db, b.csv, {
+      dryRun: bool(b.dry_run),
+      defaultType: b.default_type || null,
+      deactivateMissing: bool(b.deactivate_missing),
+    });
+    res.json({ result });
+  });
+
+  r.patch('/:id', admin, (req, res) => {
+    const vehicleId = id(req.params.id, 'Fahrzeug');
+    const v = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vehicleId);
+    if (!v) throw notFound('Fahrzeug');
+    const b = req.body ?? {};
+    const nr = b.number !== undefined ? vehicleNumber(b.number) : v.number;
+    if (nr.toLowerCase() !== v.number.toLowerCase()
+      && db.prepare('SELECT 1 FROM vehicles WHERE number = ? AND id <> ?').get(nr, vehicleId)) {
+      throw new HttpError(409, `Die Fahrzeugnummer „${nr}“ ist schon vergeben.`);
+    }
+    const m = masterData(b, v);
+    db.prepare(`UPDATE vehicles SET number = ?, name = ?, plate = ?, type = ?, active = ?,
+      vin = ?, year_built = ?, location = ?, notes = ?, updated_at = ? WHERE id = ?`).run(
+      nr,
+      b.name !== undefined ? text(b.name, 'Bezeichnung', { required: true, max: 120 }) : v.name,
+      b.plate !== undefined ? text(b.plate, 'Kennzeichen', { max: 20 }).toUpperCase() : v.plate,
+      b.type !== undefined ? oneOf(b.type, 'Fahrzeugtyp', TYPE_KEYS) : v.type,
+      b.active !== undefined ? (bool(b.active) ? 1 : 0) : v.active,
+      m.vin, m.year_built, m.location, m.notes,
+      nowIso(),
+      vehicleId,
+    );
+    res.json({ vehicle: getVehicle(db, vehicleId) });
+  });
+
+  // QR-Code als SVG (für Aufkleber)
+  r.get('/:id/qr.svg', requireRole('werkstatt'), async (req, res) => {
+    const v = db.prepare('SELECT number FROM vehicles WHERE id = ?').get(id(req.params.id, 'Fahrzeug'));
+    if (!v) throw notFound('Fahrzeug');
+    const svg = await QRCode.toString(vehicleUrl(config, v.number), {
+      type: 'svg',
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      color: { dark: '#000000', light: '#ffffff' },
+    });
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.type('image/svg+xml').send(svg);
+  });
+
+  return r;
+}

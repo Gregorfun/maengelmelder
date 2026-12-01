@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR-Aufkleber – Mängelmelder</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/print.css">
+  <script type="module" src="/js/druck-qr.js"></script>
+</head>
+<body class="labels-page">
+  <div class="no-print toolbar">
+    <label>Typ
+      <select id="type-filter">
+        <option value="">Alle Fahrzeuge</option>
+        <option value="kran">Nur Krane</option>
+        <option value="lkw">Nur LKW</option>
+        <option value="pkw">Nur PKW</option>
+      </select>
+    </label>
+    <label>Je Fahrzeug <input id="copies" type="number" min="1" max="20" value="1"> Stück</label>
+    <button type="button" id="print-btn">🖨️ Drucken</button>
+    <span class="hint">Format A4, 3 × 5 Aufkleber (ca. 63 × 55 mm). Im Druckdialog „Ränder: Standard/Keine“ und 100 % Skalierung wählen.</span>
+  </div>
+  <main id="sheet" class="sheet"><p>Wird geladen …</p></main>
+</body>
+</html>

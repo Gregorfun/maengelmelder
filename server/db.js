@@ -1,0 +1,426 @@
+import Database from 'better-sqlite3';
+
+/**
+ * Migrationen: Index 0 bringt die DB auf Version 1, Index 1 auf Version 2 usw.
+ * Bestehende Einträge NIE ändern – für Änderungen immer eine neue Migration anhängen.
+ */
+const MIGRATIONS = [
+  `
+  CREATE TABLE users (
+    id                    INTEGER PRIMARY KEY,
+    username              TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name          TEXT NOT NULL,
+    password_hash         TEXT NOT NULL,
+    role                  TEXT NOT NULL CHECK (role IN ('fahrer','werkstatt','admin')),
+    active                INTEGER NOT NULL DEFAULT 1,
+    must_change_password  INTEGER NOT NULL DEFAULT 0,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL
+  );
+
+  CREATE TABLE sessions (
+    token_hash    TEXT PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    TEXT NOT NULL,
+    expires_at    TEXT NOT NULL,
+    last_seen_at  TEXT NOT NULL
+  );
+  CREATE INDEX idx_sessions_user ON sessions(user_id);
+
+  CREATE TABLE vehicles (
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name        TEXT NOT NULL,
+    plate       TEXT NOT NULL DEFAULT '',
+    type        TEXT NOT NULL CHECK (type IN ('kran','lkw','pkw')),
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+
+  CREATE TABLE counters (
+    name   TEXT PRIMARY KEY,
+    value  INTEGER NOT NULL
+  );
+
+  CREATE TABLE orders (
+    id            INTEGER PRIMARY KEY,
+    number        TEXT NOT NULL UNIQUE,
+    vehicle_id    INTEGER NOT NULL REFERENCES vehicles(id),
+    status        TEXT NOT NULL DEFAULT 'offen'
+                  CHECK (status IN ('offen','in_arbeit','wartet_teile','erledigt')),
+    mechanic_id   INTEGER REFERENCES users(id),
+    final_report  TEXT NOT NULL DEFAULT '',
+    created_by    INTEGER NOT NULL REFERENCES users(id),
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    completed_at  TEXT,
+    completed_by  INTEGER REFERENCES users(id)
+  );
+  CREATE INDEX idx_orders_status ON orders(status, completed_at);
+  CREATE INDEX idx_orders_vehicle ON orders(vehicle_id);
+
+  CREATE TABLE reports (
+    id               INTEGER PRIMARY KEY,
+    number           INTEGER NOT NULL UNIQUE,
+    vehicle_id       INTEGER NOT NULL REFERENCES vehicles(id),
+    reporter_id      INTEGER NOT NULL REFERENCES users(id),
+    readiness        TEXT NOT NULL CHECK (readiness IN ('nicht','eingeschraenkt','kann_warten')),
+    description      TEXT NOT NULL,
+    odometer_km      INTEGER,
+    operating_hours  REAL,
+    location_text    TEXT NOT NULL DEFAULT '',
+    latitude         REAL,
+    longitude        REAL,
+    status           TEXT NOT NULL DEFAULT 'neu'
+                     CHECK (status IN ('neu','auftrag','abgelehnt','behoben')),
+    order_id         INTEGER REFERENCES orders(id),
+    reject_reason    TEXT,
+    decided_by       INTEGER REFERENCES users(id),
+    decided_at       TEXT,
+    resolved_at      TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+  );
+  CREATE INDEX idx_reports_status ON reports(status);
+  CREATE INDEX idx_reports_vehicle ON reports(vehicle_id, status);
+  CREATE INDEX idx_reports_reporter ON reports(reporter_id, created_at);
+  CREATE INDEX idx_reports_order ON reports(order_id);
+
+  CREATE TABLE report_areas (
+    report_id  INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    area       TEXT NOT NULL,
+    PRIMARY KEY (report_id, area)
+  );
+
+  CREATE TABLE attachments (
+    id             TEXT PRIMARY KEY,
+    report_id      INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    file_name      TEXT NOT NULL,
+    original_name  TEXT NOT NULL,
+    mime           TEXT NOT NULL,
+    size           INTEGER NOT NULL,
+    created_at     TEXT NOT NULL
+  );
+  CREATE INDEX idx_attachments_report ON attachments(report_id);
+
+  CREATE TABLE time_entries (
+    id           INTEGER PRIMARY KEY,
+    order_id     INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    mechanic_id  INTEGER NOT NULL REFERENCES users(id),
+    work_date    TEXT NOT NULL,
+    hours        REAL NOT NULL CHECK (hours > 0 AND hours <= 24),
+    activity     TEXT NOT NULL,
+    created_by   INTEGER NOT NULL REFERENCES users(id),
+    created_at   TEXT NOT NULL
+  );
+  CREATE INDEX idx_time_order ON time_entries(order_id);
+
+  CREATE TABLE materials (
+    id          INTEGER PRIMARY KEY,
+    order_id    INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    article_no  TEXT NOT NULL DEFAULT '',
+    name        TEXT NOT NULL,
+    quantity    REAL NOT NULL CHECK (quantity > 0),
+    unit        TEXT NOT NULL,
+    created_by  INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX idx_materials_order ON materials(order_id);
+
+  CREATE TABLE order_events (
+    id          INTEGER PRIMARY KEY,
+    order_id    INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    user_id     INTEGER REFERENCES users(id),
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX idx_events_order ON order_events(order_id);
+  `,
+  // v2: Fuhrpark-Stammdaten (Übernahme aus der Werkstatt-Plattform)
+  `
+  ALTER TABLE vehicles ADD COLUMN vin TEXT NOT NULL DEFAULT '';
+  ALTER TABLE vehicles ADD COLUMN year_built INTEGER;
+  ALTER TABLE vehicles ADD COLUMN location TEXT NOT NULL DEFAULT '';
+  ALTER TABLE vehicles ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+  `,
+  // v3: Fahrzeugart „Anhänger“, voraussichtlicher Reparaturtermin, Daten der Werkstatt-Plattform
+  {
+    // Tabelle vehicles wird neu aufgebaut (CHECK lässt sich in SQLite nicht ändern) –
+    // das geht nur mit abgeschalteten Fremdschlüsseln (SQLite-Doku „ALTER TABLE“, 12 Schritte).
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE vehicles_new (
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name        TEXT NOT NULL,
+    plate       TEXT NOT NULL DEFAULT '',
+    type        TEXT NOT NULL CHECK (type IN ('kran','lkw','pkw','anhaenger')),
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    vin         TEXT NOT NULL DEFAULT '',
+    year_built  INTEGER,
+    location    TEXT NOT NULL DEFAULT '',
+    notes       TEXT NOT NULL DEFAULT ''
+  );
+  INSERT INTO vehicles_new (id, number, name, plate, type, active, created_at, updated_at, vin, year_built, location, notes)
+    SELECT id, number, name, plate, type, active, created_at, updated_at, vin, year_built, location, notes FROM vehicles;
+  DROP TABLE vehicles;
+  ALTER TABLE vehicles_new RENAME TO vehicles;
+
+  ALTER TABLE orders ADD COLUMN planned_date TEXT;
+
+  -- Kopie aus der Werkstatt-Plattform (wird bei jedem Abgleich komplett ersetzt).
+  -- Zuordnung zum Fahrzeug über die Fahrzeugnummer (= ID in der Plattform).
+  CREATE TABLE legacy_repairs (
+    id                INTEGER PRIMARY KEY,
+    vehicle_number    TEXT NOT NULL COLLATE NOCASE,
+    date              TEXT,
+    description       TEXT NOT NULL DEFAULT '',
+    description_html  TEXT,
+    parts             TEXT,
+    labor_hours       REAL,
+    mileage_km        INTEGER,
+    operating_hours   REAL,
+    source            TEXT
+  );
+  CREATE INDEX idx_legacy_repairs_vehicle ON legacy_repairs(vehicle_number, date);
+
+  CREATE TABLE legacy_datasheets (
+    id              INTEGER PRIMARY KEY,
+    vehicle_number  TEXT NOT NULL COLLATE NOCASE,
+    title           TEXT NOT NULL,
+    source_file     TEXT,
+    rows_json       TEXT,
+    html            TEXT,
+    imported_at     TEXT
+  );
+  CREATE INDEX idx_legacy_datasheets_vehicle ON legacy_datasheets(vehicle_number);
+
+  CREATE TABLE legacy_documents (
+    id              INTEGER PRIMARY KEY,
+    vehicle_number  TEXT NOT NULL COLLATE NOCASE,
+    kind            TEXT,
+    title           TEXT NOT NULL,
+    doc_date        TEXT,
+    stored_name     TEXT NOT NULL,
+    original_name   TEXT
+  );
+  CREATE INDEX idx_legacy_documents_vehicle ON legacy_documents(vehicle_number);
+
+  CREATE TABLE legacy_defect_lists (
+    id              INTEGER PRIMARY KEY,
+    vehicle_number  TEXT NOT NULL COLLATE NOCASE,
+    list_date       TEXT,
+    title           TEXT NOT NULL,
+    text            TEXT,
+    html            TEXT,
+    source_file     TEXT
+  );
+  CREATE INDEX idx_legacy_defect_lists_vehicle ON legacy_defect_lists(vehicle_number, list_date);
+
+  CREATE TABLE kb_error_codes (
+    id           INTEGER PRIMARY KEY,
+    crane_model  TEXT NOT NULL,
+    code         TEXT NOT NULL,
+    short_text   TEXT,
+    long_text    TEXT,
+    connector    TEXT,
+    sheet        TEXT,
+    lsb_address  TEXT,
+    lsb_key      TEXT
+  );
+  CREATE INDEX idx_kb_errors_code ON kb_error_codes(crane_model, code);
+  CREATE INDEX idx_kb_errors_lsb ON kb_error_codes(crane_model, lsb_key);
+
+  CREATE TABLE kb_components (
+    id           INTEGER PRIMARY KEY,
+    crane_model  TEXT NOT NULL,
+    wagon        TEXT,
+    bmk          TEXT NOT NULL,
+    area         TEXT,
+    group_name   TEXT,
+    title        TEXT,
+    description  TEXT,
+    lsb_address  TEXT,
+    lsb_key      TEXT
+  );
+  CREATE INDEX idx_kb_components_bmk ON kb_components(crane_model, bmk);
+  CREATE INDEX idx_kb_components_lsb ON kb_components(crane_model, lsb_key);
+
+  CREATE TABLE kb_messages (
+    id           INTEGER PRIMARY KEY,
+    crane_model  TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    details      TEXT,
+    remedy       TEXT,
+    page_no      INTEGER,
+    source_file  TEXT
+  );
+  CREATE INDEX idx_kb_messages_model ON kb_messages(crane_model);
+
+  CREATE TABLE kb_pages (
+    id              INTEGER PRIMARY KEY,
+    crane_model     TEXT NOT NULL,
+    document        TEXT NOT NULL,
+    document_title  TEXT NOT NULL,
+    page_no         INTEGER NOT NULL,
+    text            TEXT NOT NULL DEFAULT '',
+    sheet_key       TEXT
+  );
+  CREATE INDEX idx_kb_pages_doc ON kb_pages(crane_model, document, page_no);
+  CREATE INDEX idx_kb_pages_sheet ON kb_pages(crane_model, sheet_key);
+  CREATE VIRTUAL TABLE kb_pages_fts USING fts5(
+    text, content='kb_pages', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
+  );
+
+  CREATE TABLE legacy_sync (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    synced_at    TEXT NOT NULL,
+    source_file  TEXT NOT NULL,
+    source_time  TEXT,
+    counts_json  TEXT NOT NULL
+  );
+  `,
+  },
+  // v4: Hochzeit mit der Werkstatt-Plattform – der Mängelmelder wird Hauptplattform.
+  // Rolle „dispo“, E-Mail/Telegram je Benutzer, Dispo-Berichte mit Terminen, eigene Pflege
+  // der Fahrzeugakte (Historie, Datenblätter, Dokumente) und Zuordnung übernommener Datensätze.
+  {
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE users_new (
+    id                    INTEGER PRIMARY KEY,
+    username              TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name          TEXT NOT NULL,
+    password_hash         TEXT NOT NULL,
+    role                  TEXT NOT NULL CHECK (role IN ('fahrer','werkstatt','dispo','admin')),
+    active                INTEGER NOT NULL DEFAULT 1,
+    must_change_password  INTEGER NOT NULL DEFAULT 0,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL,
+    email                 TEXT NOT NULL DEFAULT '',
+    telegram_chat_id      TEXT
+  );
+  INSERT INTO users_new (id, username, display_name, password_hash, role, active, must_change_password, created_at, updated_at)
+    SELECT id, username, display_name, password_hash, role, active, must_change_password, created_at, updated_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+
+  -- Historie gehört jetzt dem Mängelmelder: neue Einträge aus Aufträgen oder von Hand.
+  -- platform_id = ID in der alten Plattform (nur bei übernommenen Einträgen).
+  ALTER TABLE legacy_repairs ADD COLUMN platform_id INTEGER;
+  ALTER TABLE legacy_repairs ADD COLUMN order_id INTEGER REFERENCES orders(id);
+  ALTER TABLE legacy_repairs ADD COLUMN created_by INTEGER REFERENCES users(id);
+  ALTER TABLE legacy_repairs ADD COLUMN updated_at TEXT;
+  UPDATE legacy_repairs SET platform_id = id;
+  CREATE UNIQUE INDEX idx_legacy_repairs_platform ON legacy_repairs(platform_id);
+  CREATE UNIQUE INDEX idx_legacy_repairs_order ON legacy_repairs(order_id);
+
+  ALTER TABLE legacy_datasheets ADD COLUMN platform_id INTEGER;
+  ALTER TABLE legacy_datasheets ADD COLUMN updated_at TEXT;
+  UPDATE legacy_datasheets SET platform_id = id;
+  CREATE UNIQUE INDEX idx_legacy_datasheets_platform ON legacy_datasheets(platform_id);
+
+  ALTER TABLE legacy_documents ADD COLUMN platform_id INTEGER;
+  ALTER TABLE legacy_documents ADD COLUMN created_by INTEGER REFERENCES users(id);
+  ALTER TABLE legacy_documents ADD COLUMN created_at TEXT;
+  UPDATE legacy_documents SET platform_id = id;
+  CREATE UNIQUE INDEX idx_legacy_documents_platform ON legacy_documents(platform_id);
+
+  ALTER TABLE legacy_defect_lists ADD COLUMN platform_id INTEGER;
+  UPDATE legacy_defect_lists SET platform_id = id;
+  CREATE UNIQUE INDEX idx_legacy_defect_lists_platform ON legacy_defect_lists(platform_id);
+
+  -- Zeitpunkt der Übernahme: danach ersetzt kein Abgleich mehr die Historie
+  ALTER TABLE legacy_sync ADD COLUMN taken_over_at TEXT;
+
+  -- Welche Datensätze der Plattform schon übernommen sind (Meldungen, Aufträge, Benutzer, Dispo)
+  CREATE TABLE platform_map (
+    kind         TEXT NOT NULL,
+    platform_id  TEXT NOT NULL,
+    local_id     INTEGER NOT NULL,
+    PRIMARY KEY (kind, platform_id)
+  );
+
+  CREATE TABLE dispo_requests (
+    id              INTEGER PRIMARY KEY,
+    vehicle_id      INTEGER NOT NULL REFERENCES vehicles(id),
+    created_by      INTEGER NOT NULL REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    header_json     TEXT NOT NULL,
+    body            TEXT NOT NULL,
+    report_ids      TEXT NOT NULL DEFAULT '[]',
+    attachment_ids  TEXT NOT NULL DEFAULT '[]',
+    duration_days   REAL,
+    duration_hours  REAL,
+    note            TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'offen'
+                    CHECK (status IN ('offen','terminiert','erledigt','zurueckgezogen')),
+    updated_at      TEXT NOT NULL
+  );
+  CREATE INDEX idx_dispo_status ON dispo_requests(status, created_at);
+  CREATE INDEX idx_dispo_vehicle ON dispo_requests(vehicle_id);
+
+  CREATE TABLE appointments (
+    id          INTEGER PRIMARY KEY,
+    request_id  INTEGER NOT NULL REFERENCES dispo_requests(id) ON DELETE CASCADE,
+    start_date  TEXT NOT NULL,
+    end_date    TEXT NOT NULL,
+    start_time  TEXT,
+    end_time    TEXT,
+    note        TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'vorschlag' CHECK (status IN ('vorschlag','bestaetigt','abgelehnt')),
+    created_by  INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT NOT NULL,
+    decided_by  INTEGER REFERENCES users(id),
+    decided_at  TEXT
+  );
+  CREATE INDEX idx_appointments_request ON appointments(request_id);
+  CREATE INDEX idx_appointments_dates ON appointments(start_date, end_date);
+  `,
+  },
+];
+
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+export function migrate(db, target = MIGRATIONS.length) {
+  db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
+  let row = db.prepare('SELECT version FROM schema_version').get();
+  if (!row) {
+    db.prepare('INSERT INTO schema_version (version) VALUES (0)').run();
+    row = { version: 0 };
+  }
+  if (row.version > MIGRATIONS.length) {
+    throw new Error(`Datenbank hat Schema-Version ${row.version}, diese Programmversion kennt nur ${MIGRATIONS.length}. Bitte neuere Version installieren.`);
+  }
+  for (let v = row.version; v < target; v++) {
+    const m = typeof MIGRATIONS[v] === 'string' ? { sql: MIGRATIONS[v] } : MIGRATIONS[v];
+    const fkWasOn = db.pragma('foreign_keys', { simple: true }) === 1;
+    if (m.foreignKeysOff) db.pragma('foreign_keys = OFF'); // geht nur außerhalb einer Transaktion
+    try {
+      db.transaction(() => {
+        db.exec(m.sql);
+        if (m.foreignKeysOff) {
+          const broken = db.pragma('foreign_key_check');
+          if (broken.length) throw new Error(`Migration ${v + 1}: Fremdschlüssel verletzt (${JSON.stringify(broken[0])}).`);
+        }
+        db.prepare('UPDATE schema_version SET version = ?').run(v + 1);
+      })();
+    } finally {
+      if (m.foreignKeysOff && fkWasOn) db.pragma('foreign_keys = ON');
+    }
+  }
+  return MIGRATIONS.length;
+}
+
+export function openDb(file) {
+  const db = new Database(file);
+  db.pragma('journal_mode = WAL');
+  db.pragma('synchronous = NORMAL');
+  db.pragma('foreign_keys = ON');
+  db.pragma('busy_timeout = 5000');
+  migrate(db);
+  return db;
+}

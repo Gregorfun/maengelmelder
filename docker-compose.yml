@@ -1,0 +1,47 @@
+# Mängelmelder – Betrieb mit Docker Compose
+#   Start:   docker compose up -d --build
+#   Logs:    docker compose logs -f app
+#   Backup:  docker compose exec app npm run backup
+
+services:
+  app:
+    build: .
+    image: maengelmelder:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /app/data
+      PORT: "3000"
+    volumes:
+      - maengelmelder-data:/app/data
+    ports:
+      # Ohne Caddy: App direkt auf Port 3000 (z. B. hinter vorhandenem Reverse-Proxy).
+      # Mit Caddy: diese Zeile auskommentieren – Caddy erreicht die App intern unter app:3000.
+      - "3000:3000"
+
+  # ---------------------------------------------------------------------------
+  # Optional: Caddy als Reverse-Proxy mit automatischem HTTPS (Let's Encrypt).
+  # Voraussetzungen: Domain zeigt per DNS auf diesen Server, Ports 80/443 frei.
+  # 1. Domain in ./Caddyfile eintragen, 2. Block unten einkommentieren,
+  # 3. oben bei „app“ die ports-Zeile auskommentieren, 4. docker compose up -d
+  # ---------------------------------------------------------------------------
+  # caddy:
+  #   image: caddy:2
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - app
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #     - "443:443/udp"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy-data:/data
+  #     - caddy-config:/config
+
+volumes:
+  maengelmelder-data:
+  # caddy-data:
+  # caddy-config:

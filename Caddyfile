@@ -1,0 +1,14 @@
+# Beispiel-Caddyfile für den Mängelmelder.
+# Domain anpassen – Caddy holt das HTTPS-Zertifikat automatisch bei Let's Encrypt.
+# In .env passend setzen: BASE_URL=https://maengel.example.de
+
+maengel.example.de {
+	encode zstd gzip
+
+	# 8 Dateien × 50 MB + Formular – bei größerem MAX_UPLOAD_MB entsprechend erhöhen
+	request_body {
+		max_size 450MB
+	}
+
+	reverse_proxy app:3000
+}

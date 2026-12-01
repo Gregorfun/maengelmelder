@@ -1,0 +1,33 @@
+{
+  "name": "maengelmelder",
+  "version": "1.0.0",
+  "description": "Mängelmelder für die Werkstatt: Fahrer melden Mängel, die Werkstatt arbeitet sie als Aufträge ab.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "seed": "node scripts/seed.js",
+    "backup": "node scripts/backup.js",
+    "package": "node scripts/package.js",
+    "icons": "node scripts/make-icons.js",
+    "import:fuhrpark": "node scripts/import-fuhrpark.js",
+    "sync:plattform": "node scripts/sync-plattform.js",
+    "uebernahme": "node scripts/uebernahme.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "hash-wasm": "^4.13.0",
+    "jsqr": "^1.4.0",
+    "multer": "^2.5.0",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4"
+  }
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Mängelmelder">
+  <rect width="512" height="512" rx="96" fill="#0f2a44"/>
+  <path d="M256 92 L436 404 H76 Z" fill="#ffb300" stroke="#ffb300" stroke-width="36" stroke-linejoin="round"/>
+  <rect x="234" y="190" width="44" height="122" rx="22" fill="#0f2a44"/>
+  <circle cx="256" cy="356" r="26" fill="#0f2a44"/>
+</svg>

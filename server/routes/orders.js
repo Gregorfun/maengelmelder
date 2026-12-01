@@ -1,0 +1,225 @@
+import { Router } from 'express';
+import { requireRole } from '../auth.js';
+import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
+import {
+  addOrderEvent, berlinDate, getMechanic, getOrder, getOrderDetail, getOrderRow, likePattern, listOrders, nowIso,
+  touchOrder,
+} from '../services.js';
+import { ORDER_STATUS, labelOf } from '../../public/js/constants.js';
+import { buildCase, suggestRepair } from '../ai.js';
+
+const DONE_DAYS = 30;
+const fmtHours = (h) => String(h).replace('.', ',');
+
+/**
+ * Abgeschlossener Auftrag → Eintrag in der Reparaturhistorie des Fahrzeugs (wie in der
+ * Werkstatt-Plattform): Mängel + Abschlussbericht, Teile, Arbeitsstunden, km/Bh aus den Meldungen.
+ */
+export function addHistoryEntry(db, orderId, userId, finalReport, now = nowIso()) {
+  const o = db.prepare(`SELECT o.number, v.number AS vehicle_number FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?`).get(orderId);
+  const reports = db.prepare('SELECT number, description, odometer_km, operating_hours FROM reports WHERE order_id = ? ORDER BY created_at').all(orderId);
+  const materials = db.prepare('SELECT article_no, name, quantity, unit FROM materials WHERE order_id = ? ORDER BY id').all(orderId);
+  const hours = db.prepare('SELECT COALESCE(SUM(hours), 0) FROM time_entries WHERE order_id = ?').pluck().get(orderId);
+  const max = (key) => reports.reduce((m, r) => (r[key] != null && (m == null || r[key] > m) ? r[key] : m), null);
+  const description = [
+    `Auftrag ${o.number}`,
+    ...reports.map((r) => `Mangel M-${r.number}: ${r.description.replace(/\s+/g, ' ').trim()}`),
+    '',
+    finalReport.trim(),
+  ].join('\n');
+  const parts = materials.map((m) => `${fmtHours(m.quantity)} ${m.unit} ${m.name}${m.article_no ? ` (${m.article_no})` : ''}`).join('; ');
+  db.prepare(`
+    INSERT INTO legacy_repairs (vehicle_number, date, description, parts, labor_hours, mileage_km, operating_hours, source,
+                                order_id, created_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'auftrag', ?, ?, ?)
+    ON CONFLICT(order_id) DO UPDATE SET description = excluded.description, parts = excluded.parts,
+      labor_hours = excluded.labor_hours, updated_at = excluded.updated_at`)
+    .run(o.vehicle_number, berlinDate(new Date(now)), description, parts || null, hours || null, max('odometer_km'),
+      max('operating_hours'), orderId, userId, now);
+}
+
+export default function orderRoutes({ db, config, aiClient }) {
+  const r = Router();
+  r.use(requireRole('werkstatt'));
+
+  function loadOpen(orderId) {
+    const order = getOrderRow(db, orderId);
+    if (!order) throw notFound('Auftrag');
+    if (order.status === 'erledigt') throw new HttpError(409, 'Der Auftrag ist abgeschlossen und kann nicht mehr geändert werden.');
+    return order;
+  }
+
+  // Auftragsboard: alle offenen + in den letzten 30 Tagen erledigte
+  r.get('/board', (req, res) => {
+    const cutoff = new Date(Date.now() - DONE_DAYS * 24 * 3600 * 1000).toISOString();
+    const orders = listOrders(db, {
+      where: `o.status <> 'erledigt' OR o.completed_at >= ?`,
+      params: [cutoff],
+      order: `CASE WHEN o.status = 'erledigt' THEN o.completed_at END DESC,
+              (SELECT MIN(CASE r.readiness WHEN 'nicht' THEN 0 WHEN 'eingeschraenkt' THEN 1 ELSE 2 END)
+                 FROM reports r WHERE r.order_id = o.id),
+              o.created_at ASC`,
+    });
+    const columns = Object.fromEntries(ORDER_STATUS.map((s) => [s.key, []]));
+    for (const o of orders) columns[o.status].push(o);
+    res.json({ columns, done_days: DONE_DAYS });
+  });
+
+  // Archiv erledigter Aufträge mit Suche
+  r.get('/archive', (req, res) => {
+    const q = text(req.query.q, 'Suche', { max: 100 });
+    const offset = number(req.query.offset, 'Offset', { integer: true, min: 0 }) ?? 0;
+    const params = [];
+    let where = `o.status = 'erledigt'`;
+    if (q) {
+      const p = likePattern(q);
+      where += ` AND (o.number LIKE ? ESCAPE '\\' OR v.number LIKE ? ESCAPE '\\' OR v.name LIKE ? ESCAPE '\\'
+                 OR v.plate LIKE ? ESCAPE '\\' OR o.final_report LIKE ? ESCAPE '\\' OR m.display_name LIKE ? ESCAPE '\\'
+                 OR EXISTS (SELECT 1 FROM reports r WHERE r.order_id = o.id AND r.description LIKE ? ESCAPE '\\'))`;
+      params.push(p, p, p, p, p, p, p);
+    }
+    const limit = 50;
+    const orders = listOrders(db, { where, params, order: 'o.completed_at DESC', limit: limit + 1, offset });
+    res.json({ orders: orders.slice(0, limit), has_more: orders.length > limit });
+  });
+
+  r.get('/:id', (req, res) => {
+    const order = getOrderDetail(db, id(req.params.id, 'Auftrag'));
+    if (!order) throw notFound('Auftrag');
+    res.json({ order });
+  });
+
+  // Status, Mechaniker, Abschlussbericht (Entwurf) ändern
+  r.patch('/:id', (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    const order = loadOpen(orderId);
+    const b = req.body ?? {};
+    db.transaction(() => {
+      if (b.status !== undefined && b.status !== order.status) {
+        if (b.status === 'erledigt') throw new HttpError(400, 'Zum Abschließen bitte „Auftrag abschließen“ verwenden.');
+        const status = oneOf(b.status, 'Status', ['offen', 'in_arbeit', 'wartet_teile']);
+        db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, orderId);
+        addOrderEvent(db, orderId, req.user.id, `Status: ${labelOf(ORDER_STATUS, order.status)} → ${labelOf(ORDER_STATUS, status)}`);
+      }
+      if (b.mechanic_id !== undefined) {
+        const mechanicId = b.mechanic_id === null || b.mechanic_id === ''
+          ? null
+          : getMechanic(db, number(b.mechanic_id, 'Mechaniker', { integer: true })).id;
+        if (mechanicId !== order.mechanic_id) {
+          db.prepare('UPDATE orders SET mechanic_id = ? WHERE id = ?').run(mechanicId, orderId);
+          const name = mechanicId ? db.prepare('SELECT display_name FROM users WHERE id = ?').get(mechanicId).display_name : null;
+          addOrderEvent(db, orderId, req.user.id, name ? `Mechaniker zugewiesen: ${name}` : 'Mechaniker-Zuweisung entfernt');
+        }
+      }
+      if (b.planned_date !== undefined) {
+        const planned = b.planned_date === null || b.planned_date === '' ? null : isoDate(b.planned_date, 'Termin');
+        if (planned !== order.planned_date) {
+          db.prepare('UPDATE orders SET planned_date = ? WHERE id = ?').run(planned, orderId);
+          const [y, m, d] = (planned || '').split('-');
+          addOrderEvent(db, orderId, req.user.id, planned ? `Voraussichtlicher Termin: ${d}.${m}.${y}` : 'Termin entfernt');
+        }
+      }
+      if (b.final_report !== undefined) {
+        db.prepare('UPDATE orders SET final_report = ? WHERE id = ?')
+          .run(text(b.final_report, 'Abschlussbericht', { max: 10000 }), orderId);
+      }
+      touchOrder(db, orderId);
+    })();
+    res.json({ order: getOrder(db, orderId) });
+  });
+
+  // KI-Reparaturvorschlag (nur Vorschlag, wird nicht gespeichert)
+  r.post('/:id/suggestion', async (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    if (!getOrderRow(db, orderId)) throw notFound('Auftrag');
+    const c = buildCase(db, orderId);
+    const suggestion = await suggestRepair(config, c.text, { client: aiClient });
+    res.json({ suggestion, basis: { codes: c.codes, history_count: c.history_count } });
+  });
+
+  // Abschluss: alle verknüpften Meldungen werden „Behoben“
+  r.post('/:id/complete', (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    const order = loadOpen(orderId);
+    const report = text(req.body?.final_report ?? order.final_report, 'Abschlussbericht', { required: true, min: 3, max: 10000 });
+    db.transaction(() => {
+      const now = nowIso();
+      const info = db.prepare(`
+        UPDATE orders SET status = 'erledigt', final_report = ?, completed_at = ?, completed_by = ?, updated_at = ?
+        WHERE id = ? AND status <> 'erledigt'`).run(report, now, req.user.id, now, orderId);
+      if (info.changes !== 1) throw new HttpError(409, 'Der Auftrag wurde bereits abgeschlossen.');
+      const fixed = db.prepare(`
+        UPDATE reports SET status = 'behoben', resolved_at = ?, updated_at = ?
+        WHERE order_id = ? AND status = 'auftrag'`).run(now, now, orderId).changes;
+      addOrderEvent(db, orderId, req.user.id, `Auftrag abgeschlossen – ${fixed} Meldung(en) behoben`);
+      addHistoryEntry(db, orderId, req.user.id, report, now);
+    })();
+    res.json({ order: getOrderDetail(db, orderId) });
+  });
+
+  // Arbeitszeiten
+  r.post('/:id/time', (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    loadOpen(orderId);
+    const b = req.body ?? {};
+    const mechanic = getMechanic(db, number(b.mechanic_id, 'Mechaniker', { required: true, integer: true }));
+    const hours = number(b.hours, 'Stunden', { required: true, min: 0.05, max: 24 });
+    const activity = text(b.activity, 'Tätigkeit', { required: true, max: 500 });
+    const workDate = isoDate(b.work_date, 'Datum') ?? berlinDate();
+    db.transaction(() => {
+      db.prepare(`
+        INSERT INTO time_entries (order_id, mechanic_id, work_date, hours, activity, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(orderId, mechanic.id, workDate, hours, activity, req.user.id, nowIso());
+      addOrderEvent(db, orderId, req.user.id, `Zeit gebucht: ${fmtHours(hours)} h ${mechanic.display_name}`);
+      touchOrder(db, orderId);
+    })();
+    res.status(201).json({ order: getOrderDetail(db, orderId) });
+  });
+
+  r.delete('/:id/time/:entryId', (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    loadOpen(orderId);
+    const entry = db.prepare('SELECT * FROM time_entries WHERE id = ? AND order_id = ?').get(id(req.params.entryId, 'Zeiteintrag'), orderId);
+    if (!entry) throw notFound('Zeiteintrag');
+    db.transaction(() => {
+      db.prepare('DELETE FROM time_entries WHERE id = ?').run(entry.id);
+      addOrderEvent(db, orderId, req.user.id, `Zeiteintrag gelöscht (${fmtHours(entry.hours)} h, ${entry.activity})`);
+      touchOrder(db, orderId);
+    })();
+    res.json({ order: getOrderDetail(db, orderId) });
+  });
+
+  // Material / Teile
+  r.post('/:id/material', (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    loadOpen(orderId);
+    const b = req.body ?? {};
+    const name = text(b.name, 'Bezeichnung', { required: true, max: 200 });
+    const qty = number(b.quantity, 'Menge', { required: true, min: 0.001, max: 1_000_000 });
+    const unit = text(b.unit, 'Einheit', { required: true, max: 20 });
+    db.transaction(() => {
+      db.prepare(`
+        INSERT INTO materials (order_id, article_no, name, quantity, unit, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(orderId, text(b.article_no, 'Artikel-Nr.', { max: 60 }), name, qty, unit, req.user.id, nowIso());
+      addOrderEvent(db, orderId, req.user.id, `Material gebucht: ${String(qty).replace('.', ',')} ${unit} ${name}`);
+      touchOrder(db, orderId);
+    })();
+    res.status(201).json({ order: getOrderDetail(db, orderId) });
+  });
+
+  r.delete('/:id/material/:itemId', (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    loadOpen(orderId);
+    const item = db.prepare('SELECT * FROM materials WHERE id = ? AND order_id = ?').get(id(req.params.itemId, 'Materialeintrag'), orderId);
+    if (!item) throw notFound('Materialeintrag');
+    db.transaction(() => {
+      db.prepare('DELETE FROM materials WHERE id = ?').run(item.id);
+      addOrderEvent(db, orderId, req.user.id, `Material gelöscht: ${item.name}`);
+      touchOrder(db, orderId);
+    })();
+    res.json({ order: getOrderDetail(db, orderId) });
+  });
+
+  return r;
+}
+

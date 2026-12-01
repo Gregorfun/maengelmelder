@@ -1,0 +1,90 @@
+// Gemeinsame Fachkonstanten – werden von Server (Node) und Browser genutzt.
+
+export const AREAS = [
+  { key: 'hydraulik', label: 'Hydraulik' },
+  { key: 'motor', label: 'Motor / Antrieb' },
+  { key: 'bremsen', label: 'Bremsen' },
+  { key: 'elektrik', label: 'Elektrik / Beleuchtung' },
+  { key: 'reifen', label: 'Reifen / Achsen' },
+  { key: 'kranaufbau', label: 'Kranaufbau / Ausleger' },
+  { key: 'sicherheit', label: 'Sicherheit (LMB, Abstützung)' },
+  { key: 'karosserie', label: 'Karosserie / Aufbau' },
+  { key: 'sonstiges', label: 'Sonstiges' },
+];
+
+export const READINESS = [
+  { key: 'nicht', label: 'Nicht einsatzbereit', desc: 'Fahrzeug darf nicht raus', color: 'red' },
+  { key: 'eingeschraenkt', label: 'Eingeschränkt einsatzbereit', desc: 'Einsatz nur mit Einschränkung', color: 'orange' },
+  { key: 'kann_warten', label: 'Kann warten', desc: 'Bei nächster Gelegenheit beheben', color: 'green' },
+];
+
+export const VEHICLE_TYPES = [
+  { key: 'kran', label: 'Kran' },
+  { key: 'lkw', label: 'LKW' },
+  { key: 'pkw', label: 'PKW' },
+  { key: 'anhaenger', label: 'Anhänger' },
+];
+
+export const VEHICLE_STATUS = [
+  { key: 'nicht', label: 'Nicht einsatzbereit', color: 'red' },
+  { key: 'eingeschraenkt', label: 'Eingeschränkt', color: 'orange' },
+  { key: 'bereit', label: 'Einsatzbereit', color: 'green' },
+];
+
+export const ROLES = [
+  { key: 'fahrer', label: 'Fahrer' },
+  { key: 'werkstatt', label: 'Werkstatt' },
+  { key: 'dispo', label: 'Dispo' },
+  { key: 'admin', label: 'Admin' },
+];
+
+// Mängelbericht an die Dispo und Terminvorschläge
+export const DISPO_STATUS = [
+  { key: 'offen', label: 'Offen', color: 'orange' },
+  { key: 'terminiert', label: 'Terminiert', color: 'blue' },
+  { key: 'erledigt', label: 'Erledigt', color: 'green' },
+  { key: 'zurueckgezogen', label: 'Zurückgezogen', color: 'gray' },
+];
+export const APPOINTMENT_STATUS = [
+  { key: 'vorschlag', label: 'Vorschlag', color: 'orange' },
+  { key: 'bestaetigt', label: 'Bestätigt', color: 'green' },
+  { key: 'abgelehnt', label: 'Abgelehnt', color: 'gray' },
+];
+
+export const DOC_KINDS = [
+  { key: 'einsatzbericht', label: 'Einsatzbericht' },
+  { key: 'pruefbericht', label: 'Prüfbericht' },
+  { key: 'rechnung', label: 'Rechnung' },
+  { key: 'sonstiges', label: 'Sonstiges' },
+];
+
+export const ORDER_STATUS = [
+  { key: 'offen', label: 'Offen' },
+  { key: 'in_arbeit', label: 'In Arbeit' },
+  { key: 'wartet_teile', label: 'Wartet auf Teile' },
+  { key: 'erledigt', label: 'Erledigt' },
+];
+
+// Fortschritt einer Meldung aus Sicht des Fahrers
+export const PROGRESS = [
+  { key: 'gemeldet', label: 'Gemeldet' },
+  { key: 'auftrag', label: 'Auftrag angelegt' },
+  { key: 'in_arbeit', label: 'In Arbeit' },
+  { key: 'wartet_teile', label: 'In Arbeit – wartet auf Teile' },
+  { key: 'behoben', label: 'Behoben' },
+  { key: 'abgelehnt', label: 'Abgelehnt' },
+];
+
+export const UNITS = ['Stk', 'l', 'kg', 'm', 'Satz', 'Paar', 'Pausch.'];
+
+export const MAX_FILES = 8;
+
+export function find(list, key) {
+  return list.find((x) => x.key === key);
+}
+
+export function labelOf(list, key) {
+  return find(list, key)?.label ?? key ?? '';
+}
+
+export const keysOf = (list) => list.map((x) => x.key);
