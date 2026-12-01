@@ -17,7 +17,8 @@ const DAY = 24 * 3600 * 1000;
 export function vehicleFileRoutes({ db, config }) {
   const r = Router();
   const anyUser = requireRole('fahrer');
-  const workshop = requireRole('werkstatt');
+  // Fahrzeugakte lesen: Werkstatt und Mechaniker (bearbeiten nur Werkstatt, siehe vehicle-edit.js)
+  const workshop = requireRole('mechaniker');
 
   // Wissensmodelle werden je Abgleich einmal ermittelt
   let modelCache = { key: null, models: [] };
@@ -41,14 +42,19 @@ export function vehicleFileRoutes({ db, config }) {
   }
   const inList = (list) => list.map(() => '?').join(',') || "''";
 
-  // QR-Inhalt oder Nummer → Fahrzeug. Versteht „004|GMK 5120 L|SO-FB 4004“ (Plattform-Aufkleber).
+  // QR-Inhalt, Nummer oder Kennzeichen → Fahrzeug. Versteht „004|GMK 5120 L|SO-FB 4004“ (Plattform-Aufkleber).
+  // Kennzeichen ohne Rücksicht auf Groß-/Kleinschreibung, Leerzeichen und Bindestriche („so fb 4004“ = „SO-FB 4004“).
   r.get('/lookup', anyUser, (req, res) => {
-    const raw = text(req.query.nr, 'Fahrzeugnummer', { required: true, max: 200 });
+    const raw = text(req.query.nr ?? req.query.kennzeichen, 'Fahrzeugnummer oder Kennzeichen', { required: true, max: 200 });
     let nr = raw.split('|')[0].trim();
     try {
       nr = new URL(raw).searchParams.get('v') || nr;
     } catch { /* keine URL */ }
-    const v = db.prepare('SELECT id, number, name, plate, type, active FROM vehicles WHERE number = ?').get(nr);
+    const cols = 'SELECT id, number, name, plate, type, active FROM vehicles';
+    const plateKey = nr.toUpperCase().replace(/[\s-]+/g, '');
+    const v = (req.query.kennzeichen === undefined ? db.prepare(`${cols} WHERE number = ?`).get(nr) : null)
+      || (plateKey ? db.prepare(`${cols} WHERE REPLACE(REPLACE(UPPER(plate), ' ', ''), '-', '') = ? AND plate <> ''
+          ORDER BY active DESC, id LIMIT 1`).get(plateKey) : null);
     if (!v || (!v.active && !hasRole(req.user, 'werkstatt'))) {
       throw new HttpError(404, `Fahrzeug „${nr}“ ist nicht bekannt oder nicht aktiv.`);
     }
@@ -339,7 +345,7 @@ export function vehicleFileRoutes({ db, config }) {
 /** Einzelne Seiten (Text, Bild, Original-PDF) – nur Werkstatt. */
 export function kbRoutes({ db, config }) {
   const r = Router();
-  r.use(requireRole('werkstatt'));
+  r.use(requireRole('mechaniker'));
 
   function loadPage(req) {
     const p = db.prepare('SELECT * FROM kb_pages WHERE id = ?').get(id(req.params.pageId, 'Seite'));

@@ -51,18 +51,36 @@ const clip = (s, n) => {
   return t.length > n ? `${t.slice(0, n)} …` : t;
 };
 
-/** Fall als Text für die KI – ohne Personennamen. */
+/** Fall als Text für die KI – ohne Personennamen. Für einen Auftrag (alle Meldungen) … */
 export function buildCase(db, orderId) {
   const order = db.prepare(`SELECT o.*, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.year_built AS v_year
     FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?`).get(orderId);
   if (!order) throw new HttpError(404, 'Auftrag nicht gefunden.');
-  const vehicle = { id: order.vehicle_id, number: order.v_number, name: order.v_name, type: order.v_type };
-  const reports = db.prepare(`SELECT r.id, r.readiness, r.description, r.odometer_km, r.operating_hours, r.created_at,
-      (SELECT group_concat(area) FROM report_areas WHERE report_id = r.id) AS areas
-    FROM reports r WHERE r.order_id = ? ORDER BY r.created_at`).all(orderId);
+  const reports = reportRows(db, 'r.order_id = ?', [orderId]);
   if (!reports.length) throw new HttpError(400, 'Zu diesem Auftrag gibt es keine Meldung, die beurteilt werden könnte.');
+  return composeCase(db, { id: order.vehicle_id, number: order.v_number, name: order.v_name, type: order.v_type, year: order.v_year },
+    reports, orderId);
+}
+
+/** … oder für eine einzelne Meldung (Analyse des Meisters vor der Zuordnung). */
+export function buildReportCase(db, reportId) {
+  const rep = db.prepare(`SELECT r.vehicle_id, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.year_built AS v_year
+    FROM reports r JOIN vehicles v ON v.id = r.vehicle_id WHERE r.id = ?`).get(reportId);
+  if (!rep) throw new HttpError(404, 'Meldung nicht gefunden.');
+  return composeCase(db, { id: rep.vehicle_id, number: rep.v_number, name: rep.v_name, type: rep.v_type, year: rep.v_year },
+    reportRows(db, 'r.id = ?', [reportId]), null);
+}
+
+function reportRows(db, where, params) {
+  return db.prepare(`SELECT r.id, r.readiness, r.description, r.odometer_km, r.operating_hours, r.created_at,
+      (SELECT group_concat(area) FROM report_areas WHERE report_id = r.id) AS areas
+    FROM reports r WHERE ${where} ORDER BY r.created_at`).all(...params);
+}
+
+function composeCase(db, vehicle, reports, orderId) {
   const history = db.prepare(`SELECT date, description, parts FROM legacy_repairs
-    WHERE vehicle_number = ? AND (order_id IS NULL OR order_id <> ?) ORDER BY date DESC, id DESC LIMIT 15`).all(order.v_number, orderId);
+    WHERE vehicle_number = ? AND (? IS NULL OR order_id IS NULL OR order_id <> ?) ORDER BY date DESC, id DESC LIMIT 15`)
+    .all(vehicle.number, orderId, orderId);
 
   const models = modelsForVehicle(vehicle, kbModels(db));
   const codes = codesInText(reports.map((r) => r.description).join(' '));
@@ -73,7 +91,7 @@ export function buildCase(db, orderId) {
     : [];
 
   const lines = [
-    `Fahrzeug: ${vehicle.name} (Art: ${vehicle.type}${order.v_year ? `, Baujahr ${order.v_year}` : ''})`,
+    `Fahrzeug: ${vehicle.name} (Art: ${vehicle.type}${vehicle.year ? `, Baujahr ${vehicle.year}` : ''})`,
     '',
     'Gemeldete Mängel:',
     ...reports.map((r, i) => [

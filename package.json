@@ -17,7 +17,8 @@
     "icons": "node scripts/make-icons.js",
     "import:fuhrpark": "node scripts/import-fuhrpark.js",
     "sync:plattform": "node scripts/sync-plattform.js",
-    "uebernahme": "node scripts/uebernahme.js"
+    "uebernahme": "node scripts/uebernahme.js",
+    "benutzer:zusammenfuehren": "node scripts/benutzer-zusammenfuehren.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

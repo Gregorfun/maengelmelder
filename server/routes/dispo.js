@@ -8,12 +8,22 @@ import { hasAnyRole, requireAnyRole, requireRole } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
 import { addOrderEvent, berlinDate, getVehicle, listReports, nowIso, touchOrder } from '../services.js';
 import { HEADER_FIELDS, buildDispoPdf } from '../dispo-pdf.js';
-import { appLink, notifyRoles } from '../telegram.js';
+import { appLink } from '../telegram.js';
+import { notify } from '../notify.js';
 import { AREAS, labelOf } from '../../public/js/constants.js';
 
 const PDF_IMAGE = /^image\/(jpeg|png)$/i;
 const fmtYmd = (s) => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '');
 const fmtNum = (n) => String(n).replace('.', ',');
+
+function safeList(json) {
+  try {
+    const v = JSON.parse(json);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
 
 export function durationLabel(days, hours) {
   const parts = [];
@@ -125,9 +135,37 @@ export default function dispoRoutes({ db, config, logger }) {
     return out;
   }
 
-  const notifyDispo = (textValue) => notifyRoles(db, config, ['dispo'], textValue, { logger });
-  const notifyWorkshop = (textValue) => notifyRoles(db, config, ['werkstatt', 'admin'], textValue, { logger });
+  const send = (msg) => {
+    try {
+      notify(db, config, msg, { logger });
+    } catch (e) {
+      logger.error?.(`Benachrichtigung: ${e.message}`);
+    }
+  };
   const vehicleLabel = (v) => [v.number, v.name].filter(Boolean).join(' ');
+
+  /** Thema (betroffene Bereiche), Aufträge und Zusammenfassung für den Kalender. */
+  function calendarDetails(a) {
+    const reportIds = JSON.parse(a.report_ids || '[]');
+    const reports = reportIds.length
+      ? db.prepare(`SELECT r.number, (SELECT json_group_array(area) FROM report_areas ra WHERE ra.report_id = r.id) AS areas, r.readiness, o.number AS order_number, o.status AS order_status
+          FROM reports r LEFT JOIN orders o ON o.id = r.order_id
+          WHERE r.id IN (${reportIds.map(() => '?').join(',')}) ORDER BY r.created_at`).all(...reportIds)
+      : [];
+    const order = AREAS.map((x) => x.key);
+    const areas = [...new Set(reports.flatMap((r) => safeList(r.areas)))].sort((x, y) => order.indexOf(x) - order.indexOf(y));
+    const firstLine = (a.request_body || '').split('\n').map((l) => l.replace(/^\s*\d+\.\s*/, '').trim()).find(Boolean) || '';
+    const topic = areas.length ? areas.map((k) => labelOf(AREAS, k)).join(', ') : firstLine.slice(0, 80);
+    return {
+      topic,
+      orders: [...new Set(reports.map((r) => r.order_number).filter(Boolean))],
+      report_numbers: reports.map((r) => `M-${r.number}`),
+      readiness: reports.some((r) => r.readiness === 'nicht') ? 'nicht' : reports.some((r) => r.readiness === 'eingeschraenkt') ? 'eingeschraenkt' : null,
+      duration: durationLabel(a.duration_days, a.duration_hours),
+      summary: (a.request_body || '').slice(0, 1500),
+      request_note: a.request_note || '',
+    };
+  }
 
   /* ------------------------------------------------------------ Bericht erstellen (Werkstatt) */
 
@@ -192,14 +230,22 @@ export default function dispoRoutes({ db, config, logger }) {
       days, hours, text(b.note, 'Hinweis', { max: 2000 }), now,
     );
     const requestId = info.lastInsertRowid;
-    notifyDispo([
+    send({
+      kind: 'dispo',
+      roles: ['dispo'],
+      exclude: req.user.id,
+      title: `Neuer Mängelbericht: ${vehicleLabel(v)} (${durationLabel(days, hours)})`,
+      body: body.slice(0, 1500),
+      route: `dispo/${requestId}`,
+      telegram: [
       `Neuer Mängelbericht: ${vehicleLabel(v)}`,
       `Geschätzte Reparaturdauer: ${durationLabel(days, hours)}`,
       '',
       body.slice(0, 1500),
       '',
       appLink(config, `dispo/${requestId}`),
-    ].join('\n'));
+      ].join('\n'),
+    });
     res.status(201).json({ request: requestJson(requestRow(requestId), { full: true }) });
   });
 
@@ -230,11 +276,19 @@ export default function dispoRoutes({ db, config, logger }) {
     isoDate(from, 'Von');
     isoDate(to, 'Bis');
     const rows = db.prepare(`
-      SELECT a.*, d.id AS request_id, d.status AS request_status, v.id AS vehicle_id, v.number AS vehicle_number, v.name AS vehicle_name
+      SELECT a.*, d.id AS request_id, d.status AS request_status, d.body AS request_body, d.report_ids, d.duration_days,
+             d.duration_hours, d.note AS request_note, v.id AS vehicle_id, v.number AS vehicle_number, v.name AS vehicle_name,
+             v.plate AS vehicle_plate
       FROM appointments a JOIN dispo_requests d ON d.id = a.request_id JOIN vehicles v ON v.id = d.vehicle_id
       WHERE a.status <> 'abgelehnt' AND d.status <> 'zurueckgezogen' AND a.start_date <= ? AND a.end_date >= ?
       ORDER BY a.start_date, a.id`).all(to, from);
-    res.json({ month, from, to, appointments: rows.map((a) => ({ ...a, period: periodLabel(a) })) });
+    const details = new Map();
+    const appointments = rows.map((a) => {
+      if (!details.has(a.request_id)) details.set(a.request_id, calendarDetails(a));
+      const { request_body: _b, report_ids: _r, request_note: _n, ...rest } = a;
+      return { ...rest, period: periodLabel(a), ...details.get(a.request_id) };
+    });
+    res.json({ month, from, to, appointments });
   });
 
   r.get('/:id', anyDispo, (req, res) => {
@@ -290,11 +344,20 @@ export default function dispoRoutes({ db, config, logger }) {
       VALUES (?, ?, ?, ?, ?, ?, 'vorschlag', ?, ?)`).run(row.id, start, end, startTime, endTime, note, req.user.id, nowIso());
     const a = db.prepare('SELECT * FROM appointments WHERE id = ?').get(info.lastInsertRowid);
     const v = getVehicle(db, row.vehicle_id);
-    notifyWorkshop([
-      `Terminvorschlag der Dispo: ${vehicleLabel(v)}`,
-      `${periodLabel(a)}${note ? ` – ${note}` : ''}`,
-      `Bitte bestätigen oder ablehnen: ${appLink(config, `dispo/${row.id}`)}`,
-    ].join('\n'));
+    send({
+      kind: 'termin',
+      roles: ['werkstatt', 'admin'],
+      userIds: [row.created_by],
+      exclude: req.user.id,
+      title: `Terminvorschlag der Dispo: ${vehicleLabel(v)} – ${periodLabel(a)}`,
+      body: `${note ? `${note}\n` : ''}Bitte bestätigen oder ablehnen.`,
+      route: `dispo/${row.id}`,
+      telegram: [
+        `Terminvorschlag der Dispo: ${vehicleLabel(v)}`,
+        `${periodLabel(a)}${note ? ` – ${note}` : ''}`,
+        `Bitte bestätigen oder ablehnen: ${appLink(config, `dispo/${row.id}`)}`,
+      ].join('\n'),
+    });
     res.status(201).json({ request: requestJson(requestRow(row.id), { full: true }) });
   });
 
@@ -345,11 +408,17 @@ export default function dispoRoutes({ db, config, logger }) {
         }
       }
     })();
-    notifyDispo([
-      `Termin ${action === 'bestaetigen' ? 'bestätigt' : 'abgelehnt'}: ${vehicleLabel(v)}`,
-      periodLabel(a),
-      appLink(config, `dispo/${row.id}`),
-    ].join('\n'));
+    const verdict = action === 'bestaetigen' ? 'bestätigt' : 'abgelehnt';
+    send({
+      kind: 'termin',
+      roles: ['dispo'],
+      userIds: [a.created_by],
+      exclude: req.user.id,
+      title: `Termin ${verdict}: ${vehicleLabel(v)} – ${periodLabel(a)}`,
+      body: `${verdict === 'bestätigt' ? 'Bestätigt' : 'Abgelehnt'} von ${req.user.display_name}`,
+      route: `dispo/${row.id}`,
+      telegram: [`Termin ${verdict}: ${vehicleLabel(v)}`, periodLabel(a), appLink(config, `dispo/${row.id}`)].join('\n'),
+    });
     res.json({ request: requestJson(requestRow(row.id), { full: true }), orders_updated: ordersUpdated });
   });
 

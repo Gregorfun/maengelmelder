@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { ORDER_STATUS, UNITS, labelOf } from '../constants.js';
 import {
-  areaChips, fileThumbs, orderStatusBadge, readinessBadge, reportMeta, typeLabel,
+  analysisView, areaChips, fileThumbs, orderStatusBadge, readinessBadge, reportMeta, typeLabel,
 } from '../components.js';
 import { confirmDialog } from '../dialog.js';
 import { $, fmtDateTime, fmtNum, fmtYmd, html, setHtml, toast, todayYmd } from '../util.js';
@@ -72,17 +72,17 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
                 class="btn ${order.status === s.key ? 'on' : ''}" aria-pressed="${order.status === s.key}"
                 data-panel="status" data-status="${s.key}">${s.label}</button>`)}
             </div>`}
-          <label class="field"><span>Mechaniker</span>
+          ${order.can_assign ? html`<label class="field"><span>Mechaniker <small>(ordnet der Werkstattmeister zu)</small></span>
             <select data-panel="mechanic" ${done ? html`disabled` : ''}>
               <option value="">– nicht zugewiesen –</option>
-              ${mech.map((m) => html`<option value="${m.id}" ${order.mechanic?.id === m.id ? html`selected` : ''}>${m.display_name}</option>`)}
+              ${mech.map((m) => html`<option value="${m.id}" ${order.mechanic?.id === m.id ? html`selected` : ''}>${m.display_name}${m.role === 'mechaniker' ? '' : ' (Werkstatt)'}</option>`)}
               ${order.mechanic && !mech.some((m) => m.id === order.mechanic.id)
                 ? html`<option value="${order.mechanic.id}" selected>${order.mechanic.name} (inaktiv)</option>` : ''}
             </select>
-          </label>
-          <label class="field"><span>Voraussichtlicher Reparaturtermin <small>(sehen die Fahrer)</small></span>
+          </label>` : html`<dl class="kv"><dt>Mechaniker</dt><dd>${order.mechanic?.name || '– nicht zugewiesen –'}</dd></dl>`}
+          ${order.can_plan ? html`<label class="field"><span>Voraussichtlicher Reparaturtermin <small>(sehen die Fahrer)</small></span>
             <input type="date" data-panel="planned" value="${order.planned_date || ''}" ${done ? html`disabled` : ''}>
-          </label>
+          </label>` : html`<dl class="kv"><dt>Termin</dt><dd>${order.planned_date ? fmtYmd(order.planned_date) : '–'}</dd></dl>`}
         </section>
 
         <section>
@@ -97,6 +97,10 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
               ${fileThumbs(r.files)}
             </article>`)}</div>
         </section>
+        ${order.analyses?.length ? html`<section class="ai-box">
+          <h3>Fehleranalyse</h3>
+          ${order.analyses.map((a) => analysisView(a, { reportNumber: order.reports.find((r) => r.id === a.report_id)?.number }))}
+        </section>` : ''}
         ${config.ai_enabled && order.reports.length ? aiSection() : ''}
 
         <section>
@@ -111,9 +115,9 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
               ${done ? '' : html`<td><button class="btn btn-sm btn-ghost" data-panel="del-time" data-id="${t.id}" aria-label="Zeiteintrag löschen">🗑️</button></td>`}
             </tr>`)}</tbody></table></div>` : html`<p class="muted small">Noch keine Zeiten gebucht.</p>`}
           ${done ? '' : html`<form class="inline-form" data-form="time">
-            <label class="field"><span>Mechaniker</span><select name="mechanic_id" required>
+            ${order.can_plan ? html`<label class="field"><span>Mechaniker</span><select name="mechanic_id" required>
               ${mech.map((m) => html`<option value="${m.id}" ${(order.mechanic?.id ?? user.id) === m.id ? html`selected` : ''}>${m.display_name}</option>`)}
-            </select></label>
+            </select></label>` : ''}
             <label class="field"><span>Datum</span><input type="date" name="work_date" value="${todayYmd()}" required></label>
             <label class="field"><span>Stunden</span><input type="number" name="hours" min="0.05" max="24" step="any" inputmode="decimal" required></label>
             <label class="field wide"><span>Tätigkeit</span><input name="activity" maxlength="500" required placeholder="z. B. Hydraulikschlauch getauscht"></label>

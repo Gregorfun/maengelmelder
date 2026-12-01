@@ -1,10 +1,10 @@
 // Werkstatt-Ansicht: Kennzahlen, Eingang, Auftragsboard, Fahrzeuge, Archiv.
 import { api } from '../api.js';
-import { ORDER_STATUS, VEHICLE_STATUS, labelOf } from '../constants.js';
+import { ORDER_STATUS, READINESS, VEHICLE_STATUS, labelOf } from '../constants.js';
 import {
-  areaChips, fileThumbs, orderStatusBadge, readinessBadge, reportMeta, typeLabel, vehicleStatusBadge,
+  analysisView, areaChips, fileThumbs, orderStatusBadge, readinessBadge, reportMeta, typeLabel, vehicleStatusBadge,
 } from '../components.js';
-import { confirmDialog, promptDialog } from '../dialog.js';
+import { confirmDialog, formDialog, promptDialog } from '../dialog.js';
 import {
   $, debounce, fmtAgo, fmtDateTime, fmtNum, fmtTime, fmtYmd, html, setHtml, store, toast,
 } from '../util.js';
@@ -53,6 +53,13 @@ export async function mount(root, route, ctx) {
   let timer = null;
   let soundOn = store.get('mm_sound') === '1';
   let lastAlertedId = null;
+  // Eingang: darf dieser Benutzer zuordnen (Werkstattmeister/Vertretung/Admin)? Analysen bleiben beim Aktualisieren offen.
+  let canAssign = false;
+  let aiEnabled = false;
+  const openAnalyses = new Set();
+  const analysisCache = new Map();
+  const analysisBusy = new Set();
+  let inboxReports = [];
 
   setHtml(root, html`
     <section class="page wide">
@@ -133,7 +140,12 @@ export async function mount(root, route, ctx) {
   }
 
   function renderTab(data) {
-    if (tab === 'eingang') renderInbox(data.reports);
+    if (tab === 'eingang') {
+      canAssign = data.can_assign;
+      aiEnabled = data.ai_enabled;
+      inboxReports = data.reports;
+      renderInbox(data.reports);
+    }
     else if (tab === 'board') renderBoard(data);
     else if (tab === 'fahrzeuge') renderVehicles(data.vehicles);
     else if (tab === 'archiv') renderArchive(data);
@@ -146,22 +158,96 @@ export async function mount(root, route, ctx) {
     }
     setHtml(body, html`<div class="inbox-list">${reports.map((r) => html`
       <article class="card report-card r-${r.readiness}">
-        <div class="rc-head"><span class="nr">${r.number}</span>${readinessBadge(r.readiness)}</div>
+        <div class="rc-head"><span class="nr">${r.number}</span>${readinessBadge(r.readiness)}
+          ${canAssign ? html`<label class="rc-ready"><span class="sr-only">Einsatzbereitschaft von ${r.number} ändern</span>
+            <select data-readiness="${r.id}" title="Einsatzbereitschaft festlegen (Werkstattmeister)">
+              ${READINESS.map((x) => html`<option value="${x.key}" ${x.key === r.readiness ? 'selected' : ''}>${x.label}</option>`)}
+            </select></label>` : ''}</div>
         <div class="rc-veh"><a href="#/fahrzeug/${r.vehicle.id}/historie" title="Fahrzeugakte: frühere Aufträge und Reparaturen">${r.vehicle.number} · ${r.vehicle.name}</a> <span class="muted small">${typeLabel(r.vehicle.type)}${r.vehicle.plate ? html` · ${r.vehicle.plate}` : ''}</span></div>
         ${areaChips(r.areas)}
         <p class="rc-desc">${r.description}</p>
         ${reportMeta(r)}
         ${fileThumbs(r.files)}
-        <div class="rc-actions">
-          <button class="btn btn-primary" data-action="create-order" data-id="${r.id}">Auftrag erstellen</button>
+        ${analysisBlock(r)}
+        ${canAssign ? html`<div class="rc-actions">
+          ${r.analysis ? '' : html`<button class="btn" data-action="analyze" data-id="${r.id}" ${analysisBusy.has(r.id) ? 'disabled' : ''}>🔍 Fehleranalyse</button>`}
+          <button class="btn btn-primary" data-action="assign" data-id="${r.id}" data-nr="${r.number}">👷 Mechaniker zuordnen …</button>
           ${r.open_orders.length ? html`
             <select data-attach-select="${r.id}" aria-label="Offener Auftrag für ${r.vehicle.number}">
-              ${r.open_orders.map((o) => html`<option value="${o.id}">${o.number} (${labelOf(ORDER_STATUS, o.status)})</option>`)}
+              ${r.open_orders.map((o) => html`<option value="${o.id}">${o.number} (${labelOf(ORDER_STATUS, o.status)}${o.mechanic ? `, ${o.mechanic}` : ''})</option>`)}
             </select>
             <button class="btn" data-action="attach" data-id="${r.id}">An Auftrag anhängen</button>` : ''}
           <button class="btn btn-ghost" data-action="reject" data-id="${r.id}" data-nr="${r.number}">Ablehnen …</button>
-        </div>
+        </div>` : html`<p class="small muted rc-hint">👷 Zuordnung durch den Werkstattmeister bzw. seine Vertretung.</p>`}
       </article>`)}</div>`);
+  }
+
+  function analysisBlock(r) {
+    if (analysisBusy.has(r.id)) return html`<div class="ai-box"><p class="loading">Fehleranalyse läuft …${aiEnabled ? ' (mit KI bis zu einer Minute)' : ''}</p></div>`;
+    if (!r.analysis) return '';
+    const open = openAnalyses.has(r.id);
+    return html`<div class="ai-box rc-analysis">
+      <div class="row"><strong>🔍 Fehleranalyse</strong>
+        <span class="small muted">${fmtAgo(r.analysis.created_at)}${r.analysis.ai ? ' · mit KI-Vorschlag' : ''}</span>
+        <button class="link-btn" data-action="toggle-analysis" data-id="${r.id}">${open ? 'Ausblenden' : 'Anzeigen'}</button>
+        ${canAssign ? html`<button class="link-btn" data-action="analyze" data-id="${r.id}">Neu erstellen</button>` : ''}</div>
+      ${open && analysisCache.has(r.id) ? analysisView(analysisCache.get(r.id)) : ''}
+    </div>`;
+  }
+
+  async function runAnalysis(reportId) {
+    analysisBusy.add(reportId);
+    openAnalyses.add(reportId);
+    await loadTab({ force: true }).catch(() => {});
+    try {
+      const { analysis } = await api(`/reports/${reportId}/analysis`, { method: 'POST', body: {} });
+      analysisCache.set(reportId, analysis);
+      if (analysis.ai_error) toast(analysis.ai_error, 'error', 5000);
+    } catch (ex) {
+      toast(ex.message, 'error', 5000);
+    }
+    analysisBusy.delete(reportId);
+    await loadTab({ force: true }).catch(() => {});
+  }
+
+  async function toggleAnalysis(reportId) {
+    if (openAnalyses.has(reportId)) openAnalyses.delete(reportId);
+    else {
+      openAnalyses.add(reportId);
+      if (!analysisCache.has(reportId)) {
+        try {
+          analysisCache.set(reportId, (await api(`/reports/${reportId}/analysis`)).analysis);
+        } catch (ex) {
+          toast(ex.message, 'error');
+        }
+      }
+    }
+    await loadTab({ force: true }).catch(() => {});
+  }
+
+  async function assignDialog(reportId, nr) {
+    const { mechanics } = await api('/users/mechanics');
+    const hasAnalysis = analysisCache.has(reportId) || Boolean(inboxReports.find((x) => x.id === reportId)?.analysis);
+    const order = await formDialog({
+      title: `Meldung ${nr} zuordnen`,
+      okLabel: 'Auftrag anlegen und zuordnen',
+      content: html`
+        ${hasAnalysis ? '' : html`<p class="notice">Noch keine Fehleranalyse – sie kann auch später erstellt werden und geht dann mit dem Auftrag an den Mechaniker.</p>`}
+        <label class="field"><span>Mechaniker</span>
+          <select name="mechanic_id" required>
+            <option value="">– bitte wählen –</option>
+            ${mechanics.map((m) => html`<option value="${m.id}">${m.display_name}${m.role === 'mechaniker' ? '' : ' (Werkstatt)'}</option>`)}
+          </select></label>
+        <p class="small muted">Der Mechaniker bekommt eine Nachricht in den Posteingang (und per Telegram, falls verknüpft).</p>`,
+      onSubmit: async (fd) => {
+        if (!fd.get('mechanic_id')) throw new Error('Bitte einen Mechaniker wählen.');
+        return (await api(`/reports/${reportId}/order`, { method: 'POST', body: { mechanic_id: Number(fd.get('mechanic_id')) } })).order;
+      },
+    });
+    if (!order) return;
+    toast(`Auftrag ${order.number} an ${order.mechanic?.name || 'Mechaniker'} zugeordnet.`, 'ok');
+    await refresh({ force: true });
+    openOrder(order.id);
   }
 
   function orderCard(o) {
@@ -315,6 +401,9 @@ export async function mount(root, route, ctx) {
       if (soundOn) beep(); // Probe-Ton; schaltet Audio im Browser frei
     } else if (a === 'open-order') openOrder(id);
     else if (a === 'open-file') location.hash = `#/fahrzeug/${id}`;
+    else if (a === 'analyze') runAnalysis(id);
+    else if (a === 'toggle-analysis') toggleAnalysis(id);
+    else if (a === 'assign') assignDialog(id, el.dataset.nr).catch((ex) => toast(ex.message, 'error', 5000));
     else if (a === 'create-order') {
       el.disabled = true;
       try {
@@ -360,7 +449,19 @@ export async function mount(root, route, ctx) {
     }
   });
 
-  root.addEventListener('change', (e) => {
+  root.addEventListener('change', async (e) => {
+    if (e.target.matches('[data-readiness]')) {
+      const sel = e.target;
+      sel.disabled = true;
+      try {
+        await api(`/reports/${sel.dataset.readiness}/readiness`, { method: 'PATCH', body: { readiness: sel.value } });
+        toast(`Einsatzbereitschaft: ${labelOf(READINESS, sel.value)}`, 'ok');
+      } catch (ex) {
+        toast(ex.message, 'error', 5000);
+      }
+      refresh({ force: true });
+      return;
+    }
     if (e.target.matches('[data-action=toggle-inactive]')) {
       showInactive = e.target.checked;
       loadTab({ force: true });

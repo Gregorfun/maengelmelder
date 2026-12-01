@@ -33,6 +33,7 @@ export const VEHICLE_STATUS = [
 
 export const ROLES = [
   { key: 'fahrer', label: 'Fahrer' },
+  { key: 'mechaniker', label: 'Mechaniker' },
   { key: 'werkstatt', label: 'Werkstatt' },
   { key: 'dispo', label: 'Dispo' },
   { key: 'admin', label: 'Admin' },

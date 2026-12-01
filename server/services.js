@@ -86,7 +86,7 @@ export async function ensureInitialAdmin(db, config, logger = console) {
 }
 
 export function getMechanic(db, mechanicId) {
-  const m = db.prepare(`SELECT id, display_name FROM users WHERE id = ? AND active = 1 AND role IN ('werkstatt','admin')`).get(mechanicId);
+  const m = db.prepare(`SELECT id, display_name FROM users WHERE id = ? AND active = 1 AND role IN ('mechaniker','werkstatt','admin')`).get(mechanicId);
   if (!m) throw new HttpError(400, 'Mechaniker: unbekannt oder nicht aktiv.');
   return m;
 }
@@ -303,6 +303,15 @@ export function getOrderDetail(db, orderId) {
     SELECT e.id, e.text, e.created_at, u.display_name AS user_name
     FROM order_events e LEFT JOIN users u ON u.id = e.user_id
     WHERE e.order_id = ? ORDER BY e.id DESC`).all(orderId);
+  // Fehleranalysen des Meisters zu den Meldungen (gehen mit dem Auftrag an den Mechaniker)
+  order.analyses = db.prepare(`
+    SELECT a.report_id, a.facts_json, a.ai_json, a.ai_error, a.created_at, u.display_name AS created_by
+    FROM report_analyses a JOIN reports r ON r.id = a.report_id JOIN users u ON u.id = a.created_by
+    WHERE r.order_id = ? ORDER BY r.created_at`).all(orderId)
+    .map((a) => ({
+      report_id: a.report_id, facts: JSON.parse(a.facts_json), ai: a.ai_json ? JSON.parse(a.ai_json) : null,
+      ai_error: a.ai_error, created_at: a.created_at, created_by: a.created_by,
+    }));
   return order;
 }
 

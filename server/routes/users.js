@@ -12,7 +12,7 @@ export default function userRoutes({ db, config }) {
   const admin = requireRole('admin');
 
   const userJson = (u) => ({
-    ...publicUser(u), active: Boolean(u.active), created_at: u.created_at, email: u.email || '', telegram_chat_id: u.telegram_chat_id || '',
+    ...publicUser(u), meister_flag: Boolean(u.is_meister), active: Boolean(u.active), created_at: u.created_at, email: u.email || '', telegram_chat_id: u.telegram_chat_id || '',
   });
   const email = (v) => {
     const s = text(v, 'E-Mail', { max: 200 });
@@ -27,11 +27,11 @@ export default function userRoutes({ db, config }) {
   const load = (userId) => db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   const activeAdmins = () => db.prepare(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1`).get().n;
 
-  // Mechaniker-Auswahl für Aufträge und Zeitbuchung
-  r.get('/mechanics', requireRole('werkstatt'), (req, res) => {
+  // Mechaniker-Auswahl für Aufträge und Zeitbuchung: Mechaniker zuerst, dann Werkstatt/Admin
+  r.get('/mechanics', requireRole('mechaniker'), (req, res) => {
     const rows = db.prepare(`
-      SELECT id, display_name FROM users WHERE active = 1 AND role IN ('werkstatt','admin')
-      ORDER BY display_name COLLATE NOCASE`).all();
+      SELECT id, display_name, role FROM users WHERE active = 1 AND role IN ('mechaniker','werkstatt','admin') AND username <> 'plattform'
+      ORDER BY CASE role WHEN 'mechaniker' THEN 0 ELSE 1 END, display_name COLLATE NOCASE`).all();
     res.json({ mechanics: rows });
   });
 
@@ -49,7 +49,9 @@ export default function userRoutes({ db, config }) {
       password: password(b.password),
       must_change_password: b.must_change_password === undefined ? true : bool(b.must_change_password),
     });
-    db.prepare('UPDATE users SET email = ?, telegram_chat_id = ? WHERE id = ?').run(email(b.email), chatId(b.telegram_chat_id), userId);
+    const role = db.prepare('SELECT role FROM users WHERE id = ?').pluck().get(userId);
+    db.prepare('UPDATE users SET email = ?, telegram_chat_id = ?, is_meister = ? WHERE id = ?')
+      .run(email(b.email), chatId(b.telegram_chat_id), role === 'werkstatt' && bool(b.is_meister) ? 1 : 0, userId);
     res.status(201).json({ user: userJson(load(userId)) });
   });
 
@@ -63,6 +65,8 @@ export default function userRoutes({ db, config }) {
     const active = b.active !== undefined ? (bool(b.active) ? 1 : 0) : user.active;
     const mail = b.email !== undefined ? email(b.email) : user.email;
     const chat = b.telegram_chat_id !== undefined ? chatId(b.telegram_chat_id) : user.telegram_chat_id;
+    // Werkstattmeister/Vertretung gibt es nur in der Rolle Werkstatt (Admins dürfen ohnehin zuordnen)
+    const meister = role === 'werkstatt' && (b.is_meister !== undefined ? bool(b.is_meister) : Boolean(user.is_meister)) ? 1 : 0;
 
     const losesAdmin = user.role === 'admin' && user.active && (role !== 'admin' || !active);
     if (losesAdmin && userId === req.user.id) {
@@ -72,8 +76,8 @@ export default function userRoutes({ db, config }) {
       throw new HttpError(400, 'Es muss mindestens ein aktiver Admin bestehen bleiben.');
     }
     db.transaction(() => {
-      db.prepare('UPDATE users SET display_name = ?, role = ?, active = ?, email = ?, telegram_chat_id = ?, updated_at = ? WHERE id = ?')
-        .run(display, role, active, mail, chat, nowIso(), userId);
+      db.prepare('UPDATE users SET display_name = ?, role = ?, active = ?, email = ?, telegram_chat_id = ?, is_meister = ?, updated_at = ? WHERE id = ?')
+        .run(display, role, active, mail, chat, meister, nowIso(), userId);
       if (!active || role !== user.role) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
     })();
     res.json({ user: userJson(load(userId)) });

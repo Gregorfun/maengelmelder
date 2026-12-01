@@ -1,7 +1,7 @@
 // Einstieg der Oberfläche: Anmeldung, Navigation (Hash-Routen), Rollenprüfung.
 import { api, onAuthProblem } from './api.js';
 import { installLightboxHandler } from './lightbox.js';
-import { $, html, setHtml, store, toast } from './util.js';
+import { $, fmtAgo, html, setHtml, store, toast } from './util.js';
 import * as loginView from './views/login.js';
 import * as reportView from './views/report-form.js';
 import * as myReportsView from './views/my-reports.js';
@@ -11,11 +11,13 @@ import * as accountView from './views/account.js';
 import * as vehicleView from './views/vehicle.js';
 import * as dispoView from './views/dispo.js';
 import * as calendarView from './views/calendar.js';
+import * as myOrdersView from './views/my-orders.js';
 import { scanQr } from './media.js';
 
-// Fahrer < Werkstatt < Admin. Die Dispo steht außerhalb der Rangfolge (nur Dispo-Bereich und Kalender).
-const LEVEL = { fahrer: 1, werkstatt: 2, admin: 3 };
+// Fahrer < Mechaniker < Werkstatt < Admin. Die Dispo steht außerhalb der Rangfolge (nur Dispo-Bereich und Kalender).
+const LEVEL = { fahrer: 1, mechaniker: 2, werkstatt: 3, admin: 4 };
 const ROUTES = {
+  auftraege: { view: myOrdersView, only: ['mechaniker'], label: 'Meine Aufträge' },
   melden: { view: reportView, role: 'fahrer', label: 'Melden' },
   meine: { view: myReportsView, role: 'fahrer', label: 'Meine Meldungen' },
   werkstatt: { view: workshopView, role: 'werkstatt', label: 'Werkstatt' },
@@ -31,8 +33,8 @@ const main = $('#main');
 const topbar = $('#topbar');
 
 const can = (role) => Boolean(state.user) && (LEVEL[state.user.role] ?? 0) >= LEVEL[role];
-const allowed = (def) => Boolean(state.user)
-  && (def.roles ? state.user.role === 'admin' || def.roles.includes(state.user.role) || def.roles.some((r) => r !== 'dispo' && can(r)) : can(def.role));
+const allowed = (def) => Boolean(state.user) && (def.only ? def.only.includes(state.user.role) : true)
+  && (def.only ? true : def.roles ? state.user.role === 'admin' || def.roles.includes(state.user.role) || def.roles.some((r) => r !== 'dispo' && can(r)) : can(def.role));
 const isDispo = () => state.user?.role === 'dispo';
 
 function parseRoute() {
@@ -44,6 +46,7 @@ function parseRoute() {
 
 function defaultRoute() {
   if (isDispo()) return 'dispo';
+  if (state.user?.role === 'mechaniker') return 'auftraege';
   return can('werkstatt') ? 'werkstatt' : 'melden';
 }
 
@@ -63,25 +66,125 @@ function renderTopbar(active) {
       ${state.user.must_change_password || isDispo() ? '' : html`<button class="btn btn-sm btn-scan" data-action="scan" title="Fahrzeug-QR-Code scannen">📷 <span class="scan-label">Scannen</span></button>`}
       <a href="#/konto" title="Konto / Passwort ändern">👤 <span class="uname">${state.user.display_name}</span></a>
       <button class="btn btn-sm" data-action="logout">Abmelden</button>
+      ${state.user.must_change_password ? '' : html`<div class="mailbox">
+        <button class="btn btn-sm mail-btn" data-action="mailbox" aria-haspopup="true" aria-expanded="false" aria-controls="mail-panel" title="Posteingang">
+          <span aria-hidden="true">✉️</span><span class="sr-only">Posteingang</span><span class="nav-badge mail-badge" data-badge="mail" hidden></span>
+        </button>
+        <div class="mail-panel" id="mail-panel" hidden></div>
+      </div>`}
     </div>`);
   refreshBadges();
 }
 
-/** Zahl am Menüpunkt „Dispo“: Dispo = Berichte ohne Terminvorschlag, Werkstatt = Vorschläge ohne Entscheidung. */
+const setBadge = (el, n, title) => {
+  if (!el) return;
+  el.textContent = n > 99 ? '99+' : String(n);
+  el.hidden = !n;
+  el.title = title;
+};
+
+/**
+ * Zähler oben: Briefkasten = ungelesene Nachrichten; Menüpunkt „Dispo“: Dispo = Berichte ohne
+ * Terminvorschlag, Werkstatt = Vorschläge ohne Entscheidung. Alle 60 s.
+ */
 let badgeTimer = null;
+let lastUnread = null;
 async function refreshBadges() {
   clearTimeout(badgeTimer);
-  const el = topbar.querySelector('[data-badge=dispo]');
-  if (!el || state.user?.must_change_password) return;
-  try {
-    const c = await api('/dispo/counts');
+  if (!state.user || state.user.must_change_password) return;
+  const dispoEl = topbar.querySelector('[data-badge=dispo]');
+  const jobs = [api('/messages/count'), dispoEl ? api('/dispo/counts') : null];
+  const [mail, dispo] = await Promise.allSettled(jobs);
+  if (mail.status === 'fulfilled') {
+    const n = mail.value.unread;
+    setBadge(topbar.querySelector('[data-badge=mail]'), n, `${n} ungelesene Nachricht(en)`);
+    if (lastUnread !== null && n > lastUnread) toast(n - lastUnread === 1 ? 'Neue Nachricht im Posteingang ✉️' : `${n - lastUnread} neue Nachrichten im Posteingang ✉️`, 'info', 4000);
+    lastUnread = n;
+  }
+  if (dispoEl && dispo.status === 'fulfilled' && dispo.value) {
+    const c = dispo.value;
     const n = isDispo() ? c.dispo : c.werkstatt;
-    el.textContent = n > 99 ? '99+' : String(n);
-    el.hidden = !n;
-    el.title = isDispo() ? `${n} Mängelbericht(e) ohne Terminvorschlag` : `${n} Terminvorschlag/-vorschläge der Dispo warten auf Entscheidung`;
-  } catch { /* still */ }
+    setBadge(dispoEl, n, isDispo() ? `${n} Mängelbericht(e) ohne Terminvorschlag` : `${n} Terminvorschlag/-vorschläge der Dispo warten auf Entscheidung`);
+  }
   badgeTimer = setTimeout(refreshBadges, 60_000);
 }
+
+/* ---------- Posteingang (Briefkasten oben rechts) */
+const KIND_ICON = { meldung: '🔔', auftrag: '🛠️', zuweisung: '👉', dispo: '📝', termin: '📅', abgelehnt: '✖️', behoben: '✅' };
+
+function mailParts() {
+  return { btn: topbar.querySelector('[data-action=mailbox]'), panel: topbar.querySelector('#mail-panel') };
+}
+
+function closeMailbox() {
+  const { btn, panel } = mailParts();
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  btn.setAttribute('aria-expanded', 'false');
+}
+
+async function openMailbox() {
+  const { btn, panel } = mailParts();
+  if (!panel) return;
+  panel.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  setHtml(panel, html`<p class="mail-empty muted">Wird geladen …</p>`);
+  let data;
+  try {
+    data = await api('/messages');
+  } catch (e) {
+    setHtml(panel, html`<p class="mail-empty">${e.message}</p>`);
+    return;
+  }
+  renderMailbox(panel, data);
+}
+
+function renderMailbox(panel, data) {
+  lastUnread = data.unread;
+  setBadge(topbar.querySelector('[data-badge=mail]'), data.unread, `${data.unread} ungelesene Nachricht(en)`);
+  setHtml(panel, html`<div class="mail-head"><strong>Posteingang</strong>
+      ${data.unread ? html`<button class="link-btn" data-mail="read-all">Alle als gelesen markieren</button>` : ''}</div>
+    ${data.messages.length ? html`<ul class="mail-list">${data.messages.map((m) => html`<li>
+      <button class="mail-item ${m.read_at ? '' : 'unread'}" data-mail="open" data-id="${m.id}" data-route="${m.route || ''}">
+        <span class="mail-icon" aria-hidden="true">${KIND_ICON[m.kind] || '✉️'}</span>
+        <span class="mail-text"><span class="mail-title">${m.title}</span>
+          ${m.body ? html`<span class="mail-body">${m.body}</span>` : ''}
+          <span class="mail-time">${fmtAgo(m.created_at)}</span></span>
+      </button></li>`)}</ul>`
+    : html`<p class="mail-empty muted">Keine Nachrichten. Hier erscheinen neue Meldungen, Aufträge, Zuweisungen und Termine.</p>`}`);
+}
+
+topbar.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-mail]');
+  if (!t) return;
+  e.stopPropagation();
+  const panel = topbar.querySelector('#mail-panel');
+  try {
+    if (t.dataset.mail === 'read-all') {
+      await api('/messages/read-all', { method: 'POST' });
+      renderMailbox(panel, await api('/messages'));
+    } else if (t.dataset.mail === 'open') {
+      if (t.classList.contains('unread')) {
+        const r = await api(`/messages/${t.dataset.id}/read`, { method: 'POST' });
+        lastUnread = r.unread;
+        setBadge(topbar.querySelector('[data-badge=mail]'), r.unread, `${r.unread} ungelesene Nachricht(en)`);
+        t.classList.remove('unread');
+      }
+      if (t.dataset.route) {
+        closeMailbox();
+        location.hash = `#/${t.dataset.route}`;
+      }
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.mailbox')) closeMailbox();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMailbox();
+});
 
 /** Jede Ansicht bekommt einen neuen Container – so verschwinden alte Event-Listener mit ihm. */
 function freshHost() {
@@ -163,6 +266,7 @@ async function logout() {
     await api('/auth/logout', { method: 'POST' });
   } catch { /* trotzdem abmelden */ }
   state.user = null;
+  lastUnread = null;
   location.hash = '';
   render();
 }
@@ -186,6 +290,10 @@ document.addEventListener('click', (e) => {
   if (a.dataset.action === 'logout') logout();
   if (a.dataset.action === 'reload') location.reload();
   if (a.dataset.action === 'scan') scanVehicle();
+  if (a.dataset.action === 'mailbox') {
+    if (mailParts().panel?.hidden) openMailbox();
+    else closeMailbox();
+  }
 });
 
 /** QR-Code scannen (oder Nummer eingeben) → Fahrzeugseite: Fahrer sehen offene Mängel, Werkstatt die Akte. */
@@ -193,7 +301,13 @@ async function scanVehicle() {
   const raw = await scanQr();
   if (!raw) return;
   try {
-    const { vehicle } = await api(`/vehicles/lookup?nr=${encodeURIComponent(raw)}`);
+    let vehicle;
+    try {
+      ({ vehicle } = await api(`/vehicles/lookup?nr=${encodeURIComponent(raw)}`));
+    } catch {
+      // Eingabe im Scan-Dialog ist meist ein Kennzeichen
+      ({ vehicle } = await api(`/vehicles/lookup?kennzeichen=${encodeURIComponent(raw)}`));
+    }
     location.hash = `#/fahrzeug/${vehicle.id}`;
   } catch (e) {
     toast(e.message, 'error', 5000);

@@ -104,12 +104,12 @@ export function scanQr({ title = 'Fahrzeug-QR-Code scannen' } = {}) {
       <label class="btn btn-lg btn-block ${live ? '' : 'btn-primary'}">
         <input class="visually-hidden" type="file" accept="image/*" capture="environment" data-qr-photo>📷 Foto vom QR-Code
       </label>
-      <label class="field"><span>oder Fahrzeugnummer eingeben</span>
-        <input name="manual" maxlength="40" autocapitalize="characters" autocomplete="off" placeholder="z. B. 004 oder K-07"></label>
+      <label class="field"><span>oder Kennzeichen / ID-Nr. eingeben</span>
+        <input name="manual" maxlength="40" autocapitalize="characters" autocomplete="off" placeholder="z. B. SO-FB 4004 oder 1036"></label>
     </div>`,
     onSubmit: (fd) => {
       const v = String(fd.get('manual') || '').trim();
-      if (!v) throw new Error('QR-Code scannen oder Fahrzeugnummer eingeben.');
+      if (!v) throw new Error('QR-Code scannen oder Kennzeichen / ID-Nr. eingeben.');
       return v;
     },
   });
@@ -130,7 +130,7 @@ export function scanQr({ title = 'Fahrzeug-QR-Code scannen' } = {}) {
       const value = await decode(bmp, canvas, await nativeDetector());
       bmp.close?.();
       if (value) finish(value);
-      else hint.textContent = 'Kein QR-Code erkannt. Bitte näher heran und scharf fotografieren – oder die Nummer eingeben.';
+      else hint.textContent = 'Kein QR-Code erkannt. Bitte näher heran und scharf fotografieren – oder Kennzeichen / ID-Nr. eingeben.';
     } catch (err) {
       hint.textContent = `Foto konnte nicht gelesen werden: ${err.message || err}`;
     }
@@ -152,7 +152,7 @@ export function scanQr({ title = 'Fahrzeug-QR-Code scannen' } = {}) {
         }
       } catch (err) {
         video.hidden = true;
-        hint.textContent = `Kamera nicht verfügbar (${err.name === 'NotAllowedError' ? 'Zugriff verweigert' : err.message || err}). Bitte „Foto vom QR-Code“ nutzen oder die Nummer eingeben.`;
+        hint.textContent = `Kamera nicht verfügbar (${err.name === 'NotAllowedError' ? 'Zugriff verweigert' : err.message || err}). Bitte „Foto vom QR-Code“ nutzen oder Kennzeichen / ID-Nr. eingeben.`;
       }
     })();
   }

@@ -71,6 +71,7 @@ before(async () => {
   await ensureInitialAdmin(db, config, { log() {} });
   await createUser(db, config, { username: 'fahrer1', display_name: 'Fritz Fahrer', role: 'fahrer', password: 'fahrer-pass-1' });
   mechanicId = Number(await createUser(db, config, { username: 'werk1', display_name: 'Wera Werkstatt', role: 'werkstatt', password: 'werk-pass-1' }));
+  db.prepare('UPDATE users SET is_meister = 1 WHERE id = ?').run(mechanicId); // Werkstattmeister: ordnet zu
   const now = new Date().toISOString();
   vehicleId = Number(db.prepare(`INSERT INTO vehicles (number, name, plate, type, active, created_at, updated_at)
     VALUES ('K-07', 'Liebherr LTM 1050', 'AB-K 107', 'kran', 1, ?, ?)`).run(now, now).lastInsertRowid);
@@ -149,7 +150,7 @@ describe('Meldung anlegen', () => {
     fd.set('vehicle_id', String(vehicleId));
     fd.append('areas', 'hydraulik');
     fd.append('areas', 'sicherheit');
-    fd.set('readiness', 'nicht');
+    fd.set('readiness', 'eingeschraenkt');
     fd.set('description', 'Hydraulikschlauch am Ausleger undicht, LMB zeigt Fehler.');
     fd.set('operating_hours', '12345,5');
     fd.set('location_text', 'Baustelle Hafen');
@@ -163,6 +164,7 @@ describe('Meldung anlegen', () => {
     assert.equal(r.data.report.files.length, 1);
     assert.equal(r.data.report.progress, 'gemeldet');
     reportId = r.data.report.id;
+    assert.equal(r.data.report.readiness, 'eingeschraenkt');
 
     const file = await driver.req('GET', `/api/files/${r.data.report.files[0].id}`, undefined, { raw: true });
     assert.equal(file.status, 200);
@@ -182,8 +184,19 @@ describe('Meldung anlegen', () => {
     assert.equal(r.status, 415);
   });
 
+  test('„Nicht einsatzbereit“ setzt nur die Werkstatt', async () => {
+    const blocked = await driver.post('/api/reports', { vehicle_id: vehicleId, areas: ['motor'], readiness: 'nicht', description: 'Motor aus' });
+    assert.equal(blocked.status, 403);
+    assert.match(blocked.data.error, /nur die Werkstatt/);
+    assert.equal((await driver.req('PATCH', `/api/reports/${reportId}/readiness`, { readiness: 'nicht' })).status, 403);
+    const up = await workshop.req('PATCH', `/api/reports/${reportId}/readiness`, { readiness: 'nicht' });
+    assert.equal(up.status, 200, JSON.stringify(up.data));
+    assert.equal(up.data.report.readiness, 'nicht');
+    assert.equal((await workshop.req('PATCH', `/api/reports/${reportId}/readiness`, { readiness: 'kaputt' })).status, 400);
+  });
+
   test('Validierung: Bereich ist Pflicht', async () => {
-    const r = await driver.post('/api/reports', { vehicle_id: vehicleId, areas: [], readiness: 'nicht', description: 'abc' });
+    const r = await driver.post('/api/reports', { vehicle_id: vehicleId, areas: [], readiness: 'eingeschraenkt', description: 'abc' });
     assert.equal(r.status, 400);
     assert.match(r.data.error, /Bereich/);
   });
@@ -351,7 +364,14 @@ describe('Rechteprüfung', () => {
     assert.equal((await admin.get('/api/vehicles')).data.vehicles.some((v) => v.number === 'FZ-0042'), false);
     const real = await admin.post('/api/vehicles/import', { csv });
     assert.equal(real.data.result.created[0].type, 'kran');
-    const v = (await driver.get('/api/vehicles')).data.vehicles.find((x) => x.number === 'FZ-0042');
+    const v = (await admin.get('/api/vehicles')).data.vehicles.find((x) => x.number === 'FZ-0042');
+    // Fahrer bekommen keine Fahrzeugliste, finden das Fahrzeug aber per Kennzeichen
+    assert.equal((await driver.get('/api/vehicles')).status, 403);
+    const byPlate = await driver.get(`/api/vehicles/lookup?kennzeichen=${encodeURIComponent('kle ab123')}`);
+    assert.equal(byPlate.status, 200);
+    assert.equal(byPlate.data.vehicle.number, 'FZ-0042');
+    assert.equal((await driver.get(`/api/vehicles/lookup?kennzeichen=${encodeURIComponent('KLE-AB 12')}`)).status, 404);
+    assert.equal((await driver.get('/api/vehicles/lookup?kennzeichen=FZ-0042')).status, 404);
     assert.equal(v.location, 'Halle Nord');
     assert.equal(v.year_built, 2017);
   });

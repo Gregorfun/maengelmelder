@@ -1,7 +1,7 @@
 // Kalender (Monatsansicht) der Reparaturtermine: Vorschläge der Dispo gestrichelt, bestätigte fest.
 // Route: #/kalender[/JJJJ-MM]
 import { api } from '../api.js';
-import { html, setHtml, todayYmd } from '../util.js';
+import { fmtYmd, html, setHtml, todayYmd } from '../util.js';
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -33,8 +33,67 @@ function shift(month, n) {
   return ymd(d).slice(0, 7);
 }
 
+const STATUS = { vorschlag: 'Vorschlag der Dispo', bestaetigt: 'Bestätigt' };
+const READY = { nicht: 'Nicht einsatzbereit', eingeschraenkt: 'Eingeschränkt einsatzbereit' };
+
+/** Große Zusammenfassung (beim Überfahren mit der Maus / Fokus). */
+function popContent(a) {
+  return html`<div class="cal-pop-head">
+      <strong>${a.vehicle_number} – ${a.vehicle_name}</strong>${a.vehicle_plate ? html` <span class="muted">(${a.vehicle_plate})</span>` : ''}
+      <span class="badge cal-badge-${a.status}">${STATUS[a.status] || a.status}</span>
+    </div>
+    <dl class="cal-pop-facts">
+      <dt>Zeitraum</dt><dd>${a.period}</dd>
+      <dt>Dauer (Schätzung)</dt><dd>${a.duration}</dd>
+      ${a.topic ? html`<dt>Thema</dt><dd>${a.topic}</dd>` : ''}
+      ${a.readiness ? html`<dt>Zustand</dt><dd class="ready-txt-${a.readiness}">${READY[a.readiness]}</dd>` : ''}
+      <dt>ID</dt><dd>Mängelbericht #${a.request_id}${a.orders.length ? html` · Auftrag ${a.orders.join(', ')}` : ''}${a.report_numbers.length ? html` · ${a.report_numbers.join(', ')}` : ''}</dd>
+      ${a.note ? html`<dt>Hinweis Dispo</dt><dd>${a.note}</dd>` : ''}
+      ${a.request_note ? html`<dt>Hinweis Werkstatt</dt><dd>${a.request_note}</dd>` : ''}
+    </dl>
+    ${a.summary ? html`<div class="cal-pop-sum pre">${a.summary}</div>` : ''}`;
+}
+
 export async function mount(root, route) {
+  let byId = new Map();
+  const pop = document.createElement('div');
+  pop.className = 'cal-pop';
+  pop.setAttribute('role', 'tooltip');
+  pop.id = 'cal-pop';
+  pop.hidden = true;
+  document.body.append(pop);
+
+  function showPop(el) {
+    const a = byId.get(el.dataset.appt);
+    if (!a) return;
+    setHtml(pop, popContent(a));
+    pop.hidden = false;
+    const r = el.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    let left = Math.min(r.left, window.innerWidth - w - 8);
+    left = Math.max(8, left);
+    let top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  }
+  const hidePop = () => { pop.hidden = true; };
+  const over = (e) => {
+    const el = e.target.closest?.('.cal-item[data-appt]');
+    if (el) showPop(el);
+  };
+  const out = (e) => {
+    if (e.target.closest?.('.cal-item[data-appt]') && !e.relatedTarget?.closest?.('.cal-item[data-appt]')) hidePop();
+  };
+  root.addEventListener('mouseover', over);
+  root.addEventListener('mouseout', out);
+  root.addEventListener('focusin', over);
+  root.addEventListener('focusout', hidePop);
+  window.addEventListener('scroll', hidePop, { passive: true });
+
   async function apply(r) {
+    hidePop();
     const month = /^\d{4}-\d{2}$/.test(r.parts[1] || '') ? r.parts[1] : todayYmd().slice(0, 7);
     const weeks = monthWeeks(month);
     const from = weeks[0][0];
@@ -47,6 +106,7 @@ export async function mount(root, route) {
       setHtml(root, html`<section class="page"><div class="card empty"><p>${e.message}</p></div></section>`);
       return;
     }
+    byId = new Map(data.appointments.map((a) => [String(a.id), a]));
     const today = todayYmd();
     const byDay = new Map();
     for (const a of data.appointments) {
@@ -71,14 +131,30 @@ export async function mount(root, route) {
         ${weeks.map((week) => html`<div class="cal-row" role="row">${week.map((day) => html`<div role="cell"
           class="cal-day ${day.slice(0, 7) !== month ? 'other' : ''} ${day === today ? 'today' : ''}">
           <div class="cal-date">${Number(day.slice(8))}.</div>
-          ${(byDay.get(day) || []).map((a) => html`<a class="cal-item cal-${a.status}" href="#/dispo/${a.request_id}"
-            title="${a.vehicle_number} ${a.vehicle_name} – ${a.period}${a.note ? ` – ${a.note}` : ''}">
-            ${a.start_time && a.start_date === day ? html`<span class="cal-time">${a.start_time}</span> ` : ''}${a.vehicle_number}</a>`)}
+          ${(byDay.get(day) || []).map((a) => html`<a class="cal-item cal-${a.status}${a.readiness === 'nicht' ? ' cal-urgent' : ''}"
+            href="#/dispo/${a.request_id}" data-appt="${a.id}" aria-describedby="cal-pop"
+            aria-label="${a.vehicle_number} ${a.vehicle_name}, ${a.topic}, ${a.period}">
+            <span class="cal-line1">${a.start_time && a.start_date === day ? html`<span class="cal-time">${a.start_time}</span> ` : ''}<b>${a.vehicle_number}</b><span class="cal-veh"> ${a.vehicle_name}</span></span>
+            ${a.topic ? html`<span class="cal-topic">${a.topic}</span>` : ''}</a>`)}
         </div>`)}</div>`)}
       </div>
-      ${data.appointments.length ? '' : html`<p class="muted">Keine Termine in diesem Zeitraum.</p>`}
+      ${data.appointments.length ? html`<h2 class="cal-list-head">Termine im Überblick</h2>
+        <ul class="cal-list">${data.appointments.filter((a) => a.end_date >= `${month}-01` && a.start_date <= `${month}-31`).map((a) => html`<li class="cal-list-item cal-${a.status}">
+          <a href="#/dispo/${a.request_id}">
+            <span class="cal-list-date">${fmtYmd(a.start_date)}${a.end_date !== a.start_date ? html` – ${fmtYmd(a.end_date)}` : ''}${a.start_time ? html`<br><small>${a.start_time} Uhr</small>` : ''}</span>
+            <span class="cal-list-main"><strong>${a.vehicle_number} – ${a.vehicle_name}</strong>
+              <span>${a.topic || '–'}</span>
+              <small class="muted">#${a.request_id}${a.orders.length ? ` · ${a.orders.join(', ')}` : ''} · ${a.duration} · ${STATUS[a.status] || a.status}</small></span>
+          </a></li>`)}</ul>`
+    : html`<p class="muted">Keine Termine in diesem Zeitraum.</p>`}
     </section>`);
   }
   await apply(route);
-  return { update: apply };
+  return {
+    update: apply,
+    unmount() {
+      window.removeEventListener('scroll', hidePop);
+      pop.remove();
+    },
+  };
 }

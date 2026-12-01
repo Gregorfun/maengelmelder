@@ -45,7 +45,8 @@ export async function mount(root, route, ctx) {
     return {};
   }
   const vehicleId = Number(route.parts[1]);
-  return ctx.can('werkstatt') ? mountFile(root, route, ctx, vehicleId) : mountDriver(root, vehicleId);
+  // Akte: Werkstatt bearbeitet, Mechaniker liest; Fahrer sehen die Fahrerseite
+  return ctx.can('mechaniker') ? mountFile(root, route, ctx, vehicleId) : mountDriver(root, vehicleId);
 }
 
 /* ===================================================================== Fahrer */
@@ -107,7 +108,7 @@ async function mountFile(root, route, ctx, vehicleId) {
   });
 
   const v = () => file.vehicle;
-  setHtml(root, html`<section class="page wide">
+  setHtml(root, html`<section class="page wide ${ctx.can('werkstatt') ? '' : 'akte-readonly'}">
     <div id="vf-head"></div>
     <nav class="tabs" id="vf-tabs" aria-label="Fahrzeugakte"></nav>
     <div id="vf-body"><p class="loading">Wird geladen …</p></div>
@@ -124,8 +125,8 @@ async function mountFile(root, route, ctx, vehicleId) {
           <div class="muted small">${typeLabel(x.type)}${x.plate ? html` · ${x.plate}` : ''}${x.location ? html` · ${x.location}` : ''}${x.active ? '' : html` · <strong>inaktiv</strong>`}</div></div></div>
       <div class="row">${vehicleStatusBadge(x.status)}
         <a class="btn btn-sm" href="#/melden?fahrzeug=${x.id}">+ Mangel melden</a>
-        <a class="btn btn-sm" href="#/dispo/neu/${x.id}" title="Mängelbericht auf der Firmenvorlage, an die Dispo übergeben">📝 Mängelbericht Dispo</a>
-        <a class="btn btn-sm" href="/api/vehicles/${x.id}/qr.svg" target="_blank" rel="noopener">QR-Code</a></div>
+        <a class="btn btn-sm ws-only" href="#/dispo/neu/${x.id}" title="Mängelbericht auf der Firmenvorlage, an die Dispo übergeben">📝 Mängelbericht Dispo</a>
+        <a class="btn btn-sm ws-only" href="/api/vehicles/${x.id}/qr.svg" target="_blank" rel="noopener">QR-Code</a></div>
     </div>`);
     setHtml($('#vf-tabs', root), visibleTabs().map((t) => html`<a href="#/fahrzeug/${x.id}/${t.key}" class="${t.key === tab ? 'active' : ''}">${t.label}${tabCount(t)}</a>`));
   }

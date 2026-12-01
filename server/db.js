@@ -381,6 +381,57 @@ const MIGRATIONS = [
   CREATE INDEX idx_appointments_dates ON appointments(start_date, end_date);
   `,
   },
+  // v5: Posteingang je Benutzer (Briefkasten oben rechts): neue Meldungen, Aufträge, Zuweisungen, Dispo-Termine
+  `
+  CREATE TABLE messages (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL DEFAULT '',
+    route       TEXT,
+    created_at  TEXT NOT NULL,
+    read_at     TEXT
+  );
+  CREATE INDEX idx_messages_user ON messages(user_id, created_at DESC);
+  CREATE INDEX idx_messages_unread ON messages(user_id) WHERE read_at IS NULL;
+  `,
+  // v6: Werkstattmeister (Kennzeichnung, mehrere = Meister + Vertretung) ordnen Meldungen den
+  // Mechanikern zu; neue Rolle „mechaniker“ (sieht nur eigene Aufträge); gespeicherte Fehleranalyse je Meldung.
+  {
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE users_new (
+    id                    INTEGER PRIMARY KEY,
+    username              TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name          TEXT NOT NULL,
+    password_hash         TEXT NOT NULL,
+    role                  TEXT NOT NULL CHECK (role IN ('fahrer','mechaniker','werkstatt','dispo','admin')),
+    active                INTEGER NOT NULL DEFAULT 1,
+    must_change_password  INTEGER NOT NULL DEFAULT 0,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL,
+    email                 TEXT NOT NULL DEFAULT '',
+    telegram_chat_id      TEXT,
+    is_meister            INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT INTO users_new (id, username, display_name, password_hash, role, active, must_change_password, created_at, updated_at,
+                         email, telegram_chat_id)
+    SELECT id, username, display_name, password_hash, role, active, must_change_password, created_at, updated_at,
+           email, telegram_chat_id FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+
+  CREATE TABLE report_analyses (
+    report_id   INTEGER PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
+    facts_json  TEXT NOT NULL,
+    ai_json     TEXT,
+    ai_error    TEXT,
+    created_by  INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT NOT NULL
+  );
+  `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

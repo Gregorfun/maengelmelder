@@ -254,6 +254,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .ready-orange input:checked + span { background: var(--orange-bg); }
 .ready-green input:checked + span { background: var(--green-bg); }
 .ready-opt input:checked + span .dot { background: currentColor; }
+.ready-opt.locked > span { cursor: not-allowed; opacity: .55; border-style: dashed; }
+.ready-opt .lock { white-space: nowrap; font-weight: 600; font-size: .8rem; color: var(--muted); margin-left: .3rem; }
 .ready-opt input:focus-visible + span { outline: 3px solid var(--focus); }
 
 .file-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
@@ -295,6 +297,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .report-card.r-kann_warten { border-left-color: var(--green); }
 .rc-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-bottom: .4rem; }
 .rc-head .nr { font-weight: 800; }
+.rc-ready { margin-left: auto; }
+.rc-ready select { font-size: .85rem; padding: .2rem .4rem; min-height: 32px; }
 .rc-veh { font-weight: 700; font-size: 1.05rem; }
 .rc-meta { display: flex; flex-wrap: wrap; gap: .2rem 1rem; color: var(--muted); font-size: .88rem; margin: .4rem 0; }
 .rc-desc { margin: .5rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -550,8 +554,38 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .cal-date { font-size: .8rem; font-weight: 600; }
 .cal-item {
   display: block; font-size: .78rem; padding: .1rem .3rem; border-radius: 4px; text-decoration: none; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow: hidden; line-height: 1.25;
 }
+.cal-item > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-item .cal-veh { display: inline; color: var(--muted); }
+.cal-item .cal-topic { font-size: .72rem; }
+.cal-item.cal-urgent { box-shadow: inset 3px 0 0 var(--red); }
+.cal-item:hover, .cal-item:focus-visible { filter: brightness(.96); outline: 2px solid var(--primary); outline-offset: -1px; }
+.cal-pop {
+  position: fixed; z-index: 60; width: min(26rem, calc(100vw - 16px)); max-height: min(70vh, 32rem); overflow: auto;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / .22); padding: .8rem .9rem; font-size: .9rem; pointer-events: none;
+}
+.cal-pop-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .5rem; margin-bottom: .5rem; }
+.cal-pop-head .badge { margin-left: auto; }
+.cal-badge-vorschlag { background: var(--orange-bg); color: var(--orange); }
+.cal-badge-bestaetigt { background: var(--green-bg); color: var(--green); }
+.cal-pop-facts { display: grid; grid-template-columns: auto 1fr; gap: .2rem .75rem; margin: 0 0 .5rem; }
+.cal-pop-facts dt { color: var(--muted); }
+.cal-pop-facts dd { margin: 0; }
+.ready-txt-nicht { color: var(--red); font-weight: 700; }
+.ready-txt-eingeschraenkt { color: var(--orange); font-weight: 600; }
+.cal-pop-sum { border-top: 1px solid var(--border); padding-top: .5rem; font-size: .85rem; }
+.cal-list-head { font-size: 1.05rem; margin: 1.25rem 0 .5rem; }
+.cal-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
+.cal-list-item a {
+  display: grid; grid-template-columns: 8.5rem 1fr; gap: .75rem; padding: .5rem .7rem; border-radius: 8px;
+  text-decoration: none; color: var(--text); border: 1px solid var(--border); background: var(--surface);
+}
+.cal-list-item.cal-vorschlag a { border-style: dashed; border-color: var(--orange); }
+.cal-list-item.cal-bestaetigt a { border-left: 4px solid var(--green); }
+.cal-list-date { font-weight: 600; }
+.cal-list-main { display: grid; gap: .1rem; min-width: 0; }
 .cal-item.cal-vorschlag { border: 1px dashed var(--orange); background: var(--orange-bg); }
 .cal-item.cal-bestaetigt { border: 1px solid var(--green); background: var(--green-bg); }
 .cal-item.legend { display: inline-block; }
@@ -560,10 +594,66 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
   .cal-day { min-height: 4rem; padding: .15rem; }
   .cal-item { font-size: .7rem; padding: 0 .15rem; }
   .cal-time { display: none; }
+  .cal-item .cal-veh, .cal-item .cal-topic { display: none; }
+  .cal-list-item a { grid-template-columns: 6.5rem 1fr; gap: .5rem; }
 }
+@media (hover: none) { .cal-pop { display: none; } }
 
 /* KI-Vorschlag */
 .ai-box { border: 1px solid var(--border); border-radius: 8px; padding: .75rem; background: var(--surface-2); }
 .ai-box h4 { margin: .8rem 0 .3rem; font-size: .95rem; }
 .ai-box ul, .ai-box ol { margin: 0; padding-left: 1.2rem; display: grid; gap: .3rem; }
 .ai-flag { font-weight: 700; color: var(--orange); margin: 0 0 .4rem; }
+
+/* Posteingang (Briefkasten oben rechts) */
+.mailbox { position: relative; }
+.mail-btn { position: relative; font-size: 1.05rem; padding-inline: .55rem; }
+.mail-badge { position: absolute; top: -.45rem; right: -.45rem; margin: 0; background: var(--red); }
+.mail-panel {
+  position: absolute; right: 0; top: calc(100% + .45rem); z-index: 50; width: min(25rem, calc(100vw - 16px));
+  max-height: min(70vh, 34rem); overflow: auto; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / .25);
+}
+.mail-head {
+  position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .6rem .8rem; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.mail-list { list-style: none; margin: 0; padding: 0; }
+.mail-list li + li { border-top: 1px solid var(--border); }
+.mail-item {
+  display: grid; grid-template-columns: 1.6rem 1fr; gap: .5rem; width: 100%; text-align: left; padding: .6rem .8rem;
+  background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
+}
+.mail-item:hover, .mail-item:focus-visible { background: var(--surface-2); }
+.mail-item.unread { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+.mail-item.unread .mail-title { font-weight: 700; }
+.mail-item.unread .mail-icon::after { content: ""; display: block; width: .5rem; height: .5rem; margin: .2rem auto 0; border-radius: 50%; background: var(--primary); }
+.mail-text { display: grid; gap: .1rem; min-width: 0; }
+.mail-body { color: var(--muted); font-size: .85rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.mail-time { color: var(--muted); font-size: .75rem; }
+.mail-empty { padding: 1rem .8rem; margin: 0; }
+@media (max-width: 720px) {
+  .mail-panel { position: fixed; right: 8px; left: 8px; width: auto; top: 3.4rem; }
+}
+
+/* Fahrzeugwahl im Meldeformular: nur QR-Code oder Kennzeichen */
+.veh-pick { display: grid; gap: .75rem; }
+.veh-or { display: flex; align-items: center; gap: .75rem; color: var(--muted); font-size: .9rem; }
+.veh-or::before, .veh-or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.veh-plate-form { display: flex; gap: .5rem; align-items: flex-end; }
+.veh-plate-form input { text-transform: uppercase; font-size: 1.1rem; letter-spacing: .03em; }
+.veh-plate-form .btn { min-height: 44px; }
+
+/* Fahrzeugakte nur lesend (Mechaniker) */
+.akte-readonly .ws-only, .akte-readonly .hist-tools,
+.akte-readonly [data-action=repair-new], .akte-readonly [data-action=sheet-new], .akte-readonly [data-action=sheet-edit],
+.akte-readonly [data-action=sheet-del], .akte-readonly [data-action=doc-upload], .akte-readonly [data-action=doc-edit],
+.akte-readonly [data-action=doc-del] { display: none !important; }
+.rc-hint { margin: .5rem 0 0; }
+.rc-analysis { margin-top: .6rem; }
+.rc-analysis .row { align-items: baseline; gap: .4rem .8rem; flex-wrap: wrap; }
+.analysis h4 { margin: .7rem 0 .3rem; }
+.my-orders { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.small-head { font-size: 1rem; margin: 1.2rem 0 .5rem; }
+.meister-check { display: flex; gap: .3rem; align-items: center; margin-top: .3rem; white-space: nowrap; }
+.veh-plate-form input::placeholder { text-transform: none; letter-spacing: 0; font-size: .95rem; }

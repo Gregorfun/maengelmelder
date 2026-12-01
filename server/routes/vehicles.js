@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import QRCode from 'qrcode';
-import { hasRole, requireRole } from '../auth.js';
+import { requireRole } from '../auth.js';
 import { HttpError, bool, id, notFound, number, oneOf, text, vehicleNumber } from '../http.js';
 import { getVehicle, listVehicles, nowIso } from '../services.js';
 import { importFleet } from '../fleet.js';
@@ -16,8 +16,9 @@ export default function vehicleRoutes({ db, config }) {
   const r = Router();
   const admin = requireRole('admin');
 
-  r.get('/', requireRole('fahrer'), (req, res) => {
-    const includeInactive = bool(req.query.all) && hasRole(req.user, 'werkstatt');
+  // Fahrzeugliste nur für Werkstatt/Admin – Fahrer wählen per QR-Code oder Kennzeichen (/vehicles/lookup)
+  r.get('/', requireRole('werkstatt'), (req, res) => {
+    const includeInactive = bool(req.query.all);
     res.json({ vehicles: listVehicles(db, { includeInactive }) });
   });
 

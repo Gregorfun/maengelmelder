@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireRole } from '../auth.js';
+import { hasRole, isMeister, requireRole } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
 import {
   addOrderEvent, berlinDate, getMechanic, getOrder, getOrderDetail, getOrderRow, likePattern, listOrders, nowIso,
@@ -7,6 +7,8 @@ import {
 } from '../services.js';
 import { ORDER_STATUS, labelOf } from '../../public/js/constants.js';
 import { buildCase, suggestRepair } from '../ai.js';
+import { notify, orderRouteFor } from '../notify.js';
+import { appLink } from '../telegram.js';
 
 const DONE_DAYS = 30;
 const fmtHours = (h) => String(h).replace('.', ',');
@@ -38,19 +40,39 @@ export function addHistoryEntry(db, orderId, userId, finalReport, now = nowIso()
       max('operating_hours'), orderId, userId, now);
 }
 
-export default function orderRoutes({ db, config, aiClient }) {
+export default function orderRoutes({ db, config, aiClient, logger = console }) {
   const r = Router();
-  r.use(requireRole('werkstatt'));
+  // Werkstatt sieht alle Aufträge; Mechaniker nur die eigenen (zugewiesenen)
+  r.use(requireRole('mechaniker'));
+  const workshop = requireRole('werkstatt');
 
-  function loadOpen(orderId) {
+  const send = (msg) => {
+    try {
+      notify(db, config, msg, { logger });
+    } catch (e) {
+      logger.error?.(`Benachrichtigung: ${e.message}`);
+    }
+  };
+  const orderInfo = (orderId) => db.prepare(`
+    SELECT o.number, v.number AS vehicle_number, v.name AS vehicle_name FROM orders o JOIN vehicles v ON v.id = o.vehicle_id
+    WHERE o.id = ?`).get(orderId);
+
+  const mayWork = (user, order) => hasRole(user, 'werkstatt') || order.mechanic_id === user.id;
+
+  function loadAny(req, orderId) {
     const order = getOrderRow(db, orderId);
-    if (!order) throw notFound('Auftrag');
+    if (!order || !mayWork(req.user, order)) throw notFound('Auftrag');
+    return order;
+  }
+
+  function loadOpen(orderId, req) {
+    const order = loadAny(req, orderId);
     if (order.status === 'erledigt') throw new HttpError(409, 'Der Auftrag ist abgeschlossen und kann nicht mehr geändert werden.');
     return order;
   }
 
   // Auftragsboard: alle offenen + in den letzten 30 Tagen erledigte
-  r.get('/board', (req, res) => {
+  r.get('/board', workshop, (req, res) => {
     const cutoff = new Date(Date.now() - DONE_DAYS * 24 * 3600 * 1000).toISOString();
     const orders = listOrders(db, {
       where: `o.status <> 'erledigt' OR o.completed_at >= ?`,
@@ -66,7 +88,7 @@ export default function orderRoutes({ db, config, aiClient }) {
   });
 
   // Archiv erledigter Aufträge mit Suche
-  r.get('/archive', (req, res) => {
+  r.get('/archive', workshop, (req, res) => {
     const q = text(req.query.q, 'Suche', { max: 100 });
     const offset = number(req.query.offset, 'Offset', { integer: true, min: 0 }) ?? 0;
     const params = [];
@@ -83,17 +105,40 @@ export default function orderRoutes({ db, config, aiClient }) {
     res.json({ orders: orders.slice(0, limit), has_more: orders.length > limit });
   });
 
+  // Meine Aufträge (Mechaniker): offene + in den letzten 30 Tagen erledigte
+  r.get('/mine', (req, res) => {
+    const cutoff = new Date(Date.now() - DONE_DAYS * 24 * 3600 * 1000).toISOString();
+    const orders = listOrders(db, {
+      where: `o.mechanic_id = ? AND (o.status <> 'erledigt' OR o.completed_at >= ?)`,
+      params: [req.user.id, cutoff],
+      order: `CASE WHEN o.status = 'erledigt' THEN 1 ELSE 0 END, o.completed_at DESC,
+              (SELECT MIN(CASE r.readiness WHEN 'nicht' THEN 0 WHEN 'eingeschraenkt' THEN 1 ELSE 2 END)
+                 FROM reports r WHERE r.order_id = o.id), o.planned_date IS NULL, o.planned_date, o.created_at`,
+    });
+    res.json({ orders });
+  });
+
   r.get('/:id', (req, res) => {
-    const order = getOrderDetail(db, id(req.params.id, 'Auftrag'));
-    if (!order) throw notFound('Auftrag');
+    const orderId = id(req.params.id, 'Auftrag');
+    loadAny(req, orderId);
+    const order = getOrderDetail(db, orderId);
+    order.can_assign = isMeister(req.user);
+    order.can_plan = hasRole(req.user, 'werkstatt');
     res.json({ order });
   });
 
   // Status, Mechaniker, Abschlussbericht (Entwurf) ändern
   r.patch('/:id', (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    const order = loadOpen(orderId);
+    const order = loadOpen(orderId, req);
     const b = req.body ?? {};
+    if (b.mechanic_id !== undefined && !isMeister(req.user)) {
+      throw new HttpError(403, 'Mechaniker zuordnen darf nur der Werkstattmeister bzw. seine Vertretung.');
+    }
+    if (b.planned_date !== undefined && !hasRole(req.user, 'werkstatt')) {
+      throw new HttpError(403, 'Den Termin legt die Werkstatt fest.');
+    }
+    let assigned = null;
     db.transaction(() => {
       if (b.status !== undefined && b.status !== order.status) {
         if (b.status === 'erledigt') throw new HttpError(400, 'Zum Abschließen bitte „Auftrag abschließen“ verwenden.');
@@ -109,6 +154,7 @@ export default function orderRoutes({ db, config, aiClient }) {
           db.prepare('UPDATE orders SET mechanic_id = ? WHERE id = ?').run(mechanicId, orderId);
           const name = mechanicId ? db.prepare('SELECT display_name FROM users WHERE id = ?').get(mechanicId).display_name : null;
           addOrderEvent(db, orderId, req.user.id, name ? `Mechaniker zugewiesen: ${name}` : 'Mechaniker-Zuweisung entfernt');
+          assigned = mechanicId;
         }
       }
       if (b.planned_date !== undefined) {
@@ -125,13 +171,26 @@ export default function orderRoutes({ db, config, aiClient }) {
       }
       touchOrder(db, orderId);
     })();
+    if (assigned && assigned !== req.user.id) {
+      const o = orderInfo(orderId);
+      const route = orderRouteFor(db, assigned, orderId);
+      const descr = db.prepare(`SELECT group_concat(description, ' | ') FROM reports WHERE order_id = ?`).pluck().get(orderId) || '';
+      send({
+        kind: 'zuweisung',
+        userIds: [assigned],
+        title: `Auftrag ${o.number} wurde dir zugewiesen – ${o.vehicle_number} ${o.vehicle_name}`,
+        body: `Von ${req.user.display_name}\n${descr}`,
+        route,
+        telegram: `Dir wurde Auftrag ${o.number} zugewiesen (${o.vehicle_number} ${o.vehicle_name}).\n${descr.slice(0, 800)}\n\n${appLink(config, route)}`,
+      });
+    }
     res.json({ order: getOrder(db, orderId) });
   });
 
   // KI-Reparaturvorschlag (nur Vorschlag, wird nicht gespeichert)
   r.post('/:id/suggestion', async (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    if (!getOrderRow(db, orderId)) throw notFound('Auftrag');
+    loadAny(req, orderId);
     const c = buildCase(db, orderId);
     const suggestion = await suggestRepair(config, c.text, { client: aiClient });
     res.json({ suggestion, basis: { codes: c.codes, history_count: c.history_count } });
@@ -140,7 +199,7 @@ export default function orderRoutes({ db, config, aiClient }) {
   // Abschluss: alle verknüpften Meldungen werden „Behoben“
   r.post('/:id/complete', (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    const order = loadOpen(orderId);
+    const order = loadOpen(orderId, req);
     const report = text(req.body?.final_report ?? order.final_report, 'Abschlussbericht', { required: true, min: 3, max: 10000 });
     db.transaction(() => {
       const now = nowIso();
@@ -154,15 +213,28 @@ export default function orderRoutes({ db, config, aiClient }) {
       addOrderEvent(db, orderId, req.user.id, `Auftrag abgeschlossen – ${fixed} Meldung(en) behoben`);
       addHistoryEntry(db, orderId, req.user.id, report, now);
     })();
+    const o = orderInfo(orderId);
+    const reporters = db.prepare('SELECT DISTINCT reporter_id FROM reports WHERE order_id = ?').pluck().all(orderId);
+    send({
+      kind: 'behoben',
+      userIds: reporters,
+      exclude: req.user.id,
+      title: `Behoben: ${o.vehicle_number} ${o.vehicle_name}`,
+      body: report,
+      route: 'meine',
+    });
     res.json({ order: getOrderDetail(db, orderId) });
   });
 
   // Arbeitszeiten
   r.post('/:id/time', (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    loadOpen(orderId);
+    loadOpen(orderId, req);
     const b = req.body ?? {};
-    const mechanic = getMechanic(db, number(b.mechanic_id, 'Mechaniker', { required: true, integer: true }));
+    // Mechaniker buchen nur für sich selbst
+    const mechanic = hasRole(req.user, 'werkstatt')
+      ? getMechanic(db, number(b.mechanic_id, 'Mechaniker', { required: true, integer: true }))
+      : { id: req.user.id, display_name: req.user.display_name };
     const hours = number(b.hours, 'Stunden', { required: true, min: 0.05, max: 24 });
     const activity = text(b.activity, 'Tätigkeit', { required: true, max: 500 });
     const workDate = isoDate(b.work_date, 'Datum') ?? berlinDate();
@@ -178,7 +250,7 @@ export default function orderRoutes({ db, config, aiClient }) {
 
   r.delete('/:id/time/:entryId', (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    loadOpen(orderId);
+    loadOpen(orderId, req);
     const entry = db.prepare('SELECT * FROM time_entries WHERE id = ? AND order_id = ?').get(id(req.params.entryId, 'Zeiteintrag'), orderId);
     if (!entry) throw notFound('Zeiteintrag');
     db.transaction(() => {
@@ -192,7 +264,7 @@ export default function orderRoutes({ db, config, aiClient }) {
   // Material / Teile
   r.post('/:id/material', (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    loadOpen(orderId);
+    loadOpen(orderId, req);
     const b = req.body ?? {};
     const name = text(b.name, 'Bezeichnung', { required: true, max: 200 });
     const qty = number(b.quantity, 'Menge', { required: true, min: 0.001, max: 1_000_000 });
@@ -209,7 +281,7 @@ export default function orderRoutes({ db, config, aiClient }) {
 
   r.delete('/:id/material/:itemId', (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    loadOpen(orderId);
+    loadOpen(orderId, req);
     const item = db.prepare('SELECT * FROM materials WHERE id = ? AND order_id = ?').get(id(req.params.itemId, 'Materialeintrag'), orderId);
     if (!item) throw notFound('Materialeintrag');
     db.transaction(() => {

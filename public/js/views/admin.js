@@ -47,7 +47,9 @@ export async function mount(root, route, ctx) {
           <td data-label="Rolle">
             <select data-role-select="${u.id}" aria-label="Rolle von ${u.display_name}">
               ${ROLES.map((r) => html`<option value="${r.key}" ${u.role === r.key ? html`selected` : ''}>${r.label}</option>`)}
-            </select></td>
+            </select>
+            ${u.role === 'werkstatt' ? html`<label class="check small meister-check"><input type="checkbox" data-meister="${u.id}" ${u.meister_flag ? 'checked' : ''}>
+              Werkstattmeister / Vertretung</label>` : ''}</td>
           <td data-label="Status">${u.active ? html`<span class="badge badge-green">aktiv</span>` : html`<span class="badge">deaktiviert</span>`}
             ${u.must_change_password ? html`<span class="badge badge-orange">muss PW ändern</span>` : ''}</td>
           <td data-label="Telegram">${u.telegram_chat_id ? html`<span class="badge badge-green" title="Chat ${u.telegram_chat_id}">verknüpft</span>
@@ -59,9 +61,11 @@ export async function mount(root, route, ctx) {
           </div></td>
         </tr>`)}</tbody>
       </table></div>
-      <p class="muted small">Rollen: Fahrer = melden und eigene Meldungen sehen · Werkstatt = Meldungen, Aufträge und Fahrzeugakten bearbeiten ·
-      Dispo = nur Mängelberichte der Werkstatt und Kalender, schlägt Reparaturtermine vor · Admin = alles, zusätzlich Verwaltung.
-      Mechaniker sind Benutzer mit der Rolle Werkstatt oder Admin.
+      <p class="muted small">Rollen: Fahrer = melden und eigene Meldungen sehen ·
+      Mechaniker = nur die eigenen, vom Meister zugeordneten Aufträge bearbeiten, Fahrzeugakte lesen, melden ·
+      Werkstatt = alle Meldungen, Aufträge und Fahrzeugakten; mit Haken <strong>Werkstattmeister / Vertretung</strong> zusätzlich
+      Fehleranalyse und Zuordnung der Meldungen an die Mechaniker (mehrere möglich, z. B. Meister und Vertreter) ·
+      Dispo = nur Mängelberichte der Werkstatt und Kalender, schlägt Reparaturtermine vor · Admin = alles, darf auch zuordnen, zusätzlich Verwaltung.
       ${ctx.config.telegram_enabled ? 'Telegram: Werkstatt und Admins bekommen neue Meldungen und Terminvorschläge, die Dispo neue Mängelberichte.' : 'Telegram ist nicht eingerichtet (TELEGRAM_BOT_TOKEN in .env).'}</p>`);
   }
 
@@ -72,6 +76,7 @@ export async function mount(root, route, ctx) {
       <label class="field"><span>Benutzername</span><input name="username" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <small>2–40 Zeichen: Buchstaben ohne Umlaute, Ziffern, . _ -</small></label>
       <label class="field"><span>Rolle</span><select name="role">${ROLES.map((r) => html`<option value="${r.key}">${r.label}</option>`)}</select></label>
+      <label class="check"><input type="checkbox" name="is_meister"> Werkstattmeister / Vertretung <small class="muted">(nur Rolle Werkstatt: ordnet Meldungen den Mechanikern zu)</small></label>
       ${withPassword ? html`<label class="field"><span>Start-Passwort</span><input name="password" value="${pw}" minlength="8" required autocomplete="off">
         <small>Bitte notieren und dem Benutzer mitteilen.</small></label>
       <label class="check"><input type="checkbox" name="must_change_password" checked> Passwort bei erster Anmeldung ändern</label>` : ''}`;
@@ -88,6 +93,7 @@ export async function mount(root, route, ctx) {
           display_name: fd.get('display_name'),
           username: fd.get('username'),
           role: fd.get('role'),
+          is_meister: fd.get('is_meister') === 'on',
           password: fd.get('password'),
           must_change_password: fd.get('must_change_password') === 'on',
         },
@@ -328,6 +334,13 @@ export async function mount(root, route, ctx) {
   });
 
   root.addEventListener('change', async (e) => {
+    const meister = e.target.closest('[data-meister]');
+    if (meister) {
+      const mu = users.find((x) => x.id === Number(meister.dataset.meister));
+      await patchUser(mu, { is_meister: meister.checked },
+        meister.checked ? `${mu.display_name} ist Werkstattmeister / Vertretung.` : `${mu.display_name} ordnet nicht mehr zu.`);
+      return;
+    }
     const sel = e.target.closest('[data-role-select]');
     if (!sel) return;
     const u = users.find((x) => x.id === Number(sel.dataset.roleSelect));

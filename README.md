@@ -37,14 +37,26 @@ Eingang Werkstatt ──► Auftrag erstellen ──► Offen → In Arbeit → 
 
 **Fahrer-App (Handy)**
 - Fahrzeug per QR-Code (normale Handykamera) oder aus der Liste mit Suche wählen; in Chrome/Android zusätzlich „QR-Code scannen“ direkt in der App
-- Mehrere betroffene Bereiche, Einsatzbereitschaft (rot/orange/grün), Beschreibung, bis zu 8 Fotos/Videos, km-Stand, Betriebsstunden, Standort (Text + optional GPS)
+- Mehrere betroffene Bereiche, Einsatzbereitschaft (orange/grün; **„Nicht einsatzbereit“ setzt nur die Werkstatt**), Beschreibung, bis zu 8 Fotos/Videos, km-Stand, Betriebsstunden, Standort (Text + optional GPS)
 - Fotos werden vor dem Upload im Browser auf ca. 1600 px verkleinert
 - „Meine Meldungen“ mit Fortschritt: Gemeldet → Auftrag angelegt → In Arbeit (ggf. wartet auf Teile) → Behoben, oder Abgelehnt mit Begründung
 - Als App auf den Startbildschirm installierbar (PWA), Hell-/Dunkelmodus nach Systemeinstellung
 
+**Werkstattmeister / Vertretung und Mechaniker**
+- Benutzer mit der Rolle Werkstatt und dem Haken **„Werkstattmeister / Vertretung“** (Verwaltung → Benutzer; mehrere möglich,
+  beide gleichzeitig zuständig) sowie Admins bekommen neue Meldungen in den Posteingang und ordnen sie zu. Nur sie dürfen
+  Aufträge anlegen, Meldungen anhängen oder ablehnen, die Einsatzbereitschaft ändern und Mechaniker umhängen.
+- **🔍 Fehleranalyse** (auf Knopfdruck im Eingang, wird gespeichert): Häufung im selben Bereich (12 Monate), ähnliche frühere
+  Reparaturen aus der Historie, passende Hersteller-Fehlercodes mit Messpunkt, weitere offene Mängel am Fahrzeug und wer zuletzt
+  in diesem Bereich daran gearbeitet hat – plus KI-Vorschlag, sobald `ANTHROPIC_API_KEY` gesetzt ist.
+- **👷 Mechaniker zuordnen …** legt den Auftrag an; der Mechaniker bekommt eine Nachricht (Posteingang, Telegram).
+- Rolle **Mechaniker**: sieht unter „Meine Aufträge“ nur die eigenen Aufträge samt Fehleranalyse, setzt den Status, bucht
+  Zeiten (für sich) und Material, schreibt den Abschlussbericht; liest die Fahrzeugakte; kann selbst Mängel melden.
+- Werkstatt-Benutzer ohne Haken sehen Eingang, Board und Akten, ordnen aber nicht zu.
+
 **Werkstatt (PC/Tablet)**
 - Kennzahlen: neue Meldungen, Fahrzeuge nicht einsatzbereit, Aufträge in Arbeit, warten auf Teile
-- Eingang (dringendste zuerst): Auftrag erstellen, an offenen Auftrag desselben Fahrzeugs anhängen, ablehnen
+- Eingang (dringendste zuerst): Einsatzbereitschaft festlegen (auch „Nicht einsatzbereit“), Auftrag erstellen, an offenen Auftrag desselben Fahrzeugs anhängen, ablehnen
 - Auftragsboard mit 4 Spalten (Erledigt: letzte 30 Tage), Archiv mit Suche, Fahrzeugtabelle mit berechnetem Status
 - Auftragsdetail als Seitenleiste (Handy: Vollbild): Mechaniker, Status, Arbeitszeiten, Material, Abschlussbericht, Verlauf, Fotos groß ansehen
 - Automatische Aktualisierung alle 20 Sekunden; bei neuer „Nicht einsatzbereit“-Meldung rotes Banner und optional Ton
@@ -60,9 +72,19 @@ Eingang Werkstatt ──► Auftrag erstellen ──► Offen → In Arbeit → 
 - Werkstatt erstellt aus der Akte den **Mängelbericht auf der Firmenvorlage** (PDF, vorausgefüllt aus den offenen Meldungen, Fotos als Zusatzseiten) und übergibt ihn mit geschätzter Dauer
 - Rolle **Dispo** sieht nur Mängelberichte und Kalender und schlägt Reparaturtermine vor; die Werkstatt bestätigt oder lehnt ab
 - Ein bestätigter Termin wird **voraussichtlicher Reparaturtermin** der Aufträge – den sehen die Fahrer beim Scan
-- Monatskalender (Vorschläge gestrichelt, bestätigte fest), Zähler im Menü
+- Monatskalender (Vorschläge gestrichelt, bestätigte fest): je Zeile Fahrzeug-ID, Bezeichnung und Thema (betroffene Bereiche);
+  beim Überfahren mit der Maus eine große Zusammenfassung (Zeitraum, Dauer, Zustand, Mängelbericht-/Auftrags-/Meldungsnummern,
+  Hinweise, Mängelliste); darunter eine Terminliste des Monats (auch fürs Handy). Zähler im Menü
 
-**Benachrichtigung per Telegram** (optional): Werkstatt bei neuer Meldung und Terminvorschlag, Dispo bei neuem Bericht und Entscheidung
+**Posteingang (✉️ oben rechts, alle Rollen)** mit Zahl der ungelesenen Nachrichten (alle 60 s aktualisiert, Hinweis bei neuer Nachricht):
+- Werkstatt/Admin: neue Meldung, neuer Auftrag, **Auftrag zugewiesen**, Meldung an eigenen Auftrag angehängt, Terminvorschlag der Dispo
+- Dispo: neuer Mängelbericht, Termin bestätigt/abgelehnt
+- Fahrer: Meldung abgelehnt (mit Begründung), Mangel behoben
+- Klick öffnet die passende Seite (z. B. den Auftrag); wer die Aktion selbst ausgelöst hat, bekommt keine Nachricht.
+  Gelesene Nachrichten werden nach 90 Tagen gelöscht.
+
+**Benachrichtigung per Telegram** (optional): Werkstatt bei neuer Meldung und Terminvorschlag, Mechaniker bei Zuweisung,
+Dispo bei neuem Bericht und Entscheidung, Fahrer bei abgelehnter Meldung
 
 **Admin**
 - Benutzer anlegen, deaktivieren, Rolle ändern, Passwort zurücksetzen, E-Mail und Telegram-Chat hinterlegen
@@ -537,6 +559,7 @@ npm run dev        # Server mit automatischem Neustart bei Änderungen
 npm test           # automatisierte Tests (node:test)
 npm run seed       # Demo-Fahrzeuge und Testbenutzer
 npm run import:fuhrpark -- datei.csv --pruefen   # Fuhrpark-Import (siehe Abschnitt e)
+npm run benutzer:zusammenfuehren -- <von> <nach> [--passwort-uebernehmen]   # zwei Konten einer Person zusammenführen
 npm run package    # erzeugt dist/maengelmelder-<version>.zip (ohne node_modules und Daten)
 npm run icons      # PNG-Icons aus dem Motiv neu erzeugen
 ```
@@ -590,6 +613,9 @@ test/              automatisierte Tests
 | `time_entries`, `materials` | Arbeitszeiten und Material je Auftrag |
 | `order_events` | Verlauf je Auftrag |
 | `counters` | laufende Nummern (Meldungen, Aufträge je Jahr) |
+| `dispo_requests`, `appointments` | Mängelberichte an die Dispo, Terminvorschläge (ab Schema 4) |
+| `messages` | Posteingang je Benutzer: Art, Titel, Text, Ziel-Route, gelesen (ab Schema 5) |
+| `report_analyses` | Fehleranalyse je Meldung (Fakten, KI-Vorschlag); `users.is_meister`, Rolle `mechaniker` (ab Schema 6) |
 | `schema_version` | Schema-Version für Migrationen |
 
 ### REST-API (`/api`, JSON)
@@ -606,7 +632,11 @@ test/              automatisierte Tests
 | `POST /reports` (multipart) | Fahrer | Meldung mit Dateien `files` |
 | `GET /reports/mine` | Fahrer | eigene Meldungen mit Fortschritt |
 | `GET /reports/inbox` | Werkstatt | neue Meldungen + offene Aufträge je Fahrzeug |
-| `POST /reports/:id/order`, `/attach`, `/reject` | Werkstatt | Auftrag erstellen / anhängen / ablehnen |
+| `POST /reports/:id/order` (`{mechanic_id}`), `/attach`, `/reject` | Meister | zuordnen (Auftrag anlegen) / anhängen / ablehnen |
+| `PATCH /reports/:id/readiness` | Meister | Einsatzbereitschaft festlegen (`{readiness}`) |
+| `POST /reports/:id/analysis` (`{ai}`), `GET /reports/:id/analysis` | Meister / Mechaniker des Auftrags | Fehleranalyse erstellen / lesen |
+| `GET /orders/mine` | Mechaniker | eigene Aufträge |
+| `GET /messages`, `GET /messages/count`, `POST /messages/:id/read`, `POST /messages/read-all` | alle | Posteingang |
 | `GET /orders/board`, `GET /orders/archive?q=` | Werkstatt | Board, Archiv |
 | `GET /orders/:id`, `PATCH /orders/:id` | Werkstatt | Detail; Status, Mechaniker, Berichtsentwurf |
 | `POST /orders/:id/time`, `DELETE …/time/:id` | Werkstatt | Arbeitszeit |

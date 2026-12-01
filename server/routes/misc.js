@@ -10,8 +10,12 @@ export function fileRoutes({ db, config }) {
   r.get('/:id', requireRole('fahrer'), (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.id)) throw notFound('Datei');
     const file = db.prepare(`
-      SELECT a.*, r.reporter_id FROM attachments a JOIN reports r ON r.id = a.report_id WHERE a.id = ?`).get(req.params.id);
-    if (!file || (!hasRole(req.user, 'werkstatt') && file.reporter_id !== req.user.id)) throw notFound('Datei');
+      SELECT a.*, r.reporter_id, o.mechanic_id FROM attachments a JOIN reports r ON r.id = a.report_id
+      LEFT JOIN orders o ON o.id = r.order_id WHERE a.id = ?`).get(req.params.id);
+    // Werkstatt: alle; Mechaniker: Fotos seiner Aufträge; Fahrer: eigene Meldungen
+    const allowed = file && (hasRole(req.user, 'werkstatt') || file.reporter_id === req.user.id
+      || (hasRole(req.user, 'mechaniker') && file.mechanic_id === req.user.id));
+    if (!allowed) throw notFound('Datei');
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.original_name)}`);
     res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; sandbox");

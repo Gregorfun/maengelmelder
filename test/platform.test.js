@@ -100,6 +100,7 @@ before(async () => {
   for (const [u, r] of [['f1', 'fahrer'], ['f2', 'fahrer'], ['w1', 'werkstatt']]) {
     await createUser(db, config, { username: u, display_name: u, role: r, password: 'passwort-123' });
   }
+  db.prepare(`UPDATE users SET is_meister = 1 WHERE role = 'werkstatt'`).run();
   const app = createApp({ config, db, logger: { log() {}, error: console.error } });
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -157,7 +158,7 @@ describe('Fahrzeugseite und Fahrzeugakte', () => {
   });
 
   test('Fahrer sieht alle offenen Mängel des Fahrzeugs samt Termin – fremde ohne Fotos/Begründung', async () => {
-    const m = await req('f2', 'POST', '/api/reports', { vehicle_id: vid, areas: ['hydraulik'], readiness: 'nicht', description: 'Display zeigt 1A486C, Stütze geht nicht' });
+    const m = await req('f2', 'POST', '/api/reports', { vehicle_id: vid, areas: ['hydraulik'], readiness: 'eingeschraenkt', description: 'Display zeigt 1A486C, Stütze geht nicht' });
     assert.equal(m.status, 201);
     const o = await req('w1', 'POST', `/api/reports/${m.data.report.id}/order`, {});
     orderId = o.data.order.id;

@@ -1,6 +1,6 @@
 // Fahrer-App: Mangel melden (mobile-first).
 import { api, upload } from '../api.js';
-import { AREAS, MAX_FILES, READINESS, VEHICLE_TYPES } from '../constants.js';
+import { AREAS, MAX_FILES, READINESS } from '../constants.js';
 import { typeLabel } from '../components.js';
 import { canScanQr, scanQr, shrinkImage, vehicleFromQr } from '../media.js';
 import { $, $$, fmtSize, html, setHtml, store, toast } from '../util.js';
@@ -8,8 +8,7 @@ import { $, $$, fmtSize, html, setHtml, store, toast } from '../util.js';
 export async function mount(root, route, ctx) {
   const maxMb = ctx.config.max_upload_mb;
   const maxFiles = ctx.config.max_files || MAX_FILES;
-  const { vehicles } = await api('/vehicles');
-  const scanAvailable = await canScanQr();
+  await canScanQr(); // lädt ggf. den QR-Decoder vor
 
   let selected = null;
   let attachments = []; // { id, original, prepared: Promise<File>, url, busy }
@@ -17,9 +16,16 @@ export async function mount(root, route, ctx) {
   let sending = false;
   let nextId = 1;
 
-  function findVehicle(number) {
-    const n = String(number || '').trim().toLowerCase();
-    return vehicles.find((v) => v.number.toLowerCase() === n) || null;
+  /** Fahrzeug über QR-Inhalt/Nummer oder Kennzeichen suchen (keine Fahrzeugliste mehr). */
+  async function findVehicle(value, { plate = false } = {}) {
+    const q = String(value || '').trim();
+    if (!q) return null;
+    try {
+      const { vehicle } = await api(`/vehicles/lookup?${plate ? 'kennzeichen' : 'nr'}=${encodeURIComponent(q)}`);
+      return vehicle.active ? vehicle : null;
+    } catch {
+      return null;
+    }
   }
 
   function renderForm() {
@@ -42,10 +48,14 @@ export async function mount(root, route, ctx) {
           <fieldset class="step">
             <legend><span class="step-no">3</span> Einsatzbereitschaft</legend>
             <div class="ready-options">
-              ${READINESS.map((r) => html`<label class="ready-opt ready-${r.color}">
-                <input type="radio" name="readiness" value="${r.key}">
-                <span><i class="dot"></i><span class="t">${r.label}</span><span class="d">${r.desc}</span></span>
-              </label>`)}
+              ${READINESS.map((r) => {
+                const locked = r.key === 'nicht' && !ctx.can('werkstatt');
+                return html`<label class="ready-opt ready-${r.color}${locked ? ' locked' : ''}">
+                <input type="radio" name="readiness" value="${r.key}" ${locked ? 'disabled' : ''}>
+                <span><i class="dot"></i><span class="t">${r.label}${locked ? html` <small class="lock">🔒 nur Werkstatt</small>` : ''}</span>
+                  <span class="d">${locked ? 'Setzt die Werkstatt nach Prüfung. Bei Gefahr sofort die Werkstatt anrufen.' : r.desc}</span></span>
+              </label>`;
+              })}
             </div>
           </fieldset>
 
@@ -108,21 +118,17 @@ export async function mount(root, route, ctx) {
       </div>`);
       return;
     }
-    const groups = VEHICLE_TYPES.map((t) => ({ ...t, list: vehicles.filter((v) => v.type === t.key) })).filter((g) => g.list.length);
     setHtml(box, html`
-      <div class="veh-tools">
-        <input type="search" placeholder="Nr., Bezeichnung oder Kennzeichen" aria-label="Fahrzeug suchen" data-filter>
-        ${scanAvailable ? html`<button type="button" class="btn" data-action="scan">📷 QR-Code / Nummer</button>` : ''}
-      </div>
-      ${vehicles.length === 0 ? html`<p class="empty">Es sind noch keine Fahrzeuge angelegt. Bitte an die Verwaltung wenden.</p>` : ''}
-      <div class="veh-list">
-        ${groups.map((g) => html`
-          <div class="veh-group" data-group="${g.key}">${g.label}</div>
-          ${g.list.map((v) => html`<button type="button" class="veh-item" data-action="pick" data-id="${v.id}" data-type="${v.type}"
-              data-search="${`${v.number} ${v.name} ${v.plate} ${v.location || ''}`.toLowerCase()}">
-            <span class="veh-no">${v.number}</span><span class="veh-name">${v.name}</span>
-            <span class="veh-plate">${v.plate || '–'}</span>
-          </button>`)}`)}
+      <div class="veh-pick">
+        <button type="button" class="btn btn-primary btn-lg btn-block" data-action="scan-form">📷 QR-Code am Fahrzeug scannen</button>
+        <div class="veh-or"><span>oder</span></div>
+        <div class="veh-plate-form">
+          <label class="field grow"><span>Kennzeichen oder ID-Nr. eingeben</span>
+            <input type="text" data-plate maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"
+              placeholder="z. B. SO-FB 4004 / 1036" enterkeyhint="search"></label>
+          <button type="button" class="btn" data-action="plate">Übernehmen</button>
+        </div>
+        <p class="small muted">Die Fahrzeugauswahl erfolgt nur über den QR-Code, das Kennzeichen oder die ID-Nr. des Fahrzeugs.</p>
       </div>`);
   }
 
@@ -274,15 +280,15 @@ export async function mount(root, route, ctx) {
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const action = el.dataset.action;
-    if (action === 'pick') selectVehicle(vehicles.find((v) => v.id === Number(el.dataset.id)));
-    else if (action === 'change-vehicle') {
+    if (action === 'change-vehicle') {
       selected = null;
       renderVehicle();
-      $('[data-filter]', root)?.focus();
-    } else if (action === 'scan') {
+    } else if (action === 'plate') {
+      choosePlate();
+    } else if (action === 'scan-form') {
       const number = vehicleFromQr(await scanQr());
       if (!number) return;
-      const v = findVehicle(number);
+      const v = (await findVehicle(number)) || (await findVehicle(number, { plate: true }));
       if (v) selectVehicle(v);
       else toast(`Fahrzeug „${number}“ ist nicht bekannt oder nicht aktiv.`, 'error');
     } else if (action === 'remove-file') {
@@ -300,13 +306,26 @@ export async function mount(root, route, ctx) {
     }
   });
 
-  root.addEventListener('input', (e) => {
-    if (!e.target.matches('[data-filter]')) return;
-    const q = e.target.value.trim().toLowerCase();
-    $$('.veh-item', root).forEach((b) => { b.hidden = q && !b.dataset.search.includes(q); });
-    $$('.veh-group', root).forEach((g) => {
-      g.hidden = !$$(`.veh-item[data-type="${g.dataset.group}"]`, root).some((b) => !b.hidden);
-    });
+  async function choosePlate() {
+    const input = $('[data-plate]', root);
+    const value = input?.value.trim();
+    if (!value) {
+      toast('Bitte das Kennzeichen oder die ID-Nr. eingeben.', 'error');
+      input?.focus();
+      return;
+    }
+    // erst als ID-Nr., dann als Kennzeichen suchen
+    const v = (await findVehicle(value)) || (await findVehicle(value, { plate: true }));
+    if (v) selectVehicle(v);
+    else toast(`Kein aktives Fahrzeug mit Kennzeichen oder ID-Nr. „${value}“ gefunden. Bitte vollständig eingeben oder den QR-Code scannen.`, 'error', 5000);
+  }
+
+  // Enter im Kennzeichenfeld darf das Formular nicht absenden
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('[data-plate]')) {
+      e.preventDefault();
+      choosePlate();
+    }
   });
 
   root.addEventListener('change', (e) => {
@@ -327,7 +346,7 @@ export async function mount(root, route, ctx) {
   renderForm();
   const pending = store.get('mm_pending_vehicle', null, 'session');
   if (pending) {
-    const v = findVehicle(pending);
+    const v = await findVehicle(pending);
     if (v) selectVehicle(v);
     else {
       store.remove('mm_pending_vehicle', 'session');
@@ -336,13 +355,15 @@ export async function mount(root, route, ctx) {
   }
 
   // Aufruf von der Fahrzeugseite: #/melden?fahrzeug=<id>
-  function preselectFromRoute(r) {
+  async function preselectFromRoute(r) {
     const vid = Number(r.params.get('fahrzeug'));
-    if (!vid) return;
-    const v = vehicles.find((x) => x.id === vid);
-    if (v && v !== selected) selectVehicle(v);
+    if (!vid || selected?.id === vid) return;
+    try {
+      const { vehicle } = await api(`/vehicles/${vid}/status`);
+      if (vehicle?.active !== false) selectVehicle(vehicle);
+    } catch { /* unbekannt – Auswahl bleibt leer */ }
   }
-  preselectFromRoute(route);
+  await preselectFromRoute(route);
 
   return {
     update: preselectFromRoute, // gleiche Seite – Formular bleibt erhalten

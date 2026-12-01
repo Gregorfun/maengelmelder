@@ -94,3 +94,44 @@ export function plannedInfo(r) {
   }
   return html`<p class="planned open">📅 ${r.order ? 'Reparaturtermin noch nicht festgelegt' : 'Wartet auf Prüfung durch die Werkstatt'}</p>`;
 }
+
+/**
+ * Fehleranalyse einer Meldung (Werkstattmeister vor der Zuordnung; Mechaniker im Auftrag).
+ * Teil 1 ohne KI: offene Mängel, ähnliche Reparaturen, Häufung, Fehlercodes, wer zuletzt dran war.
+ * Teil 2: KI-Vorschlag (falls angefordert und eingeschaltet).
+ */
+export function analysisView(a, { reportNumber = '' } = {}) {
+  if (!a) return '';
+  const f = a.facts;
+  const d = a.ai;
+  const prob = { hoch: 'badge-red', mittel: 'badge-orange', gering: 'badge' };
+  return html`<div class="analysis">
+    <p class="small muted">Analyse${reportNumber ? ` zu ${reportNumber}` : ''} von ${a.created_by}, ${fmtDateTime(a.created_at)}</p>
+    ${f.repeats.length ? html`<p class="notice">🔁 Häufung in den letzten 12 Monaten: ${f.repeats.map((r) => `${labelOf(AREAS, r.area)} ${r.count}× zuvor gemeldet`).join(' · ')}</p>` : ''}
+    ${f.error_codes.length ? html`<h4>Fehlercodes</h4><ul class="plain">${f.error_codes.map((e) => html`<li><strong class="mono">${e.code}</strong>
+      <span class="muted small">(${e.model})</span> ${e.short}${e.point ? html` · <span class="mono small">Messpunkt ${e.point}</span>` : ''}
+      ${e.long ? html`<div class="small muted">${e.long}</div>` : ''}</li>`)}</ul>` : ''}
+    ${f.unknown_codes.length ? html`<p class="small muted">Nicht in den Herstellerdaten gefunden: ${f.unknown_codes.join(', ')}</p>` : ''}
+    <h4>Ähnliche frühere Reparaturen</h4>
+    ${f.similar_repairs.length ? html`<ul class="plain">${f.similar_repairs.map((h) => html`<li><span class="nowrap"><strong>${h.date ? h.date.split('-').reverse().join('.') : 'ohne Datum'}</strong></span>
+      ${h.mechanic ? html`<span class="muted small">(${h.mechanic})</span>` : ''} – ${h.description}
+      ${h.parts ? html`<div class="small muted">Teile: ${h.parts}</div>` : ''}</li>`)}</ul>`
+    : html`<p class="small muted">Keine passenden Einträge in ${f.history_total} Einträgen der Reparaturhistorie.</p>`}
+    ${f.open_reports.length ? html`<h4>Weitere offene Mängel am Fahrzeug</h4><ul class="plain">${f.open_reports.map((o) => html`<li>
+      <strong>${o.number}</strong> ${readinessBadge(o.readiness, { short: true })} ${o.description}
+      ${o.order ? html`<span class="small muted"> · ${o.order}${o.mechanic ? ` bei ${o.mechanic}` : ''}</span>` : ''}</li>`)}</ul>` : ''}
+    ${f.last_mechanics.length ? html`<p class="small">👷 Zuletzt in diesem Bereich an dem Fahrzeug: ${f.last_mechanics.map((m) => `${m.mechanic} (${m.orders}×)`).join(', ')}</p>` : ''}
+    ${d ? html`<div class="ai-result">
+      <h4>KI-Vorschlag</h4>
+      <p class="ai-flag">⚠ Vorschlag der KI – vor der Reparatur fachlich prüfen.</p>
+      <p><strong>${d.zusammenfassung}</strong></p>
+      ${d.wiederholung ? html`<p class="notice">🔁 ${d.wiederholung}</p>` : ''}
+      ${d.ursachen?.length ? html`<h4>Mögliche Ursachen</h4><ul>${d.ursachen.map((u) => html`<li><span class="badge ${prob[u.wahrscheinlichkeit] || 'badge'}">${u.wahrscheinlichkeit}</span>
+        <strong>${u.ursache}</strong><div class="small">${u.begruendung}</div></li>`)}</ul>` : ''}
+      ${d.pruefschritte?.length ? html`<h4>Prüfschritte</h4><ol>${d.pruefschritte.map((x) => html`<li>${x}</li>`)}</ol>` : ''}
+      ${d.teile?.length ? html`<h4>Wahrscheinliche Teile</h4><ul>${d.teile.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
+      ${d.sicherheit?.length ? html`<h4>Sicherheit</h4><ul>${d.sicherheit.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
+    </div>` : ''}
+    ${a.ai_error ? html`<p class="form-error">${a.ai_error}</p>` : ''}
+  </div>`;
+}

@@ -28,7 +28,7 @@ async function makeDump(file, { extraReport = false } = {}) {
     [7, 'MUSTER', '2026-11-30 08:00:00+00', null, 'Fehler 1DCD17 Unterspannung', 'Elektrik', 'neu', null, null, null, 2, null, null, null, null, null, null],
     [10, 'MUSTER', '2026-11-24 08:00:00+00', 'M. Muster', 'Druckluftverlust', 'Bremsen', 'erledigt', '2026-11-25 10:00:00+00', 'Ventil getauscht', null, null, 'nicht', null, null, null, null, null],
   ];
-  if (extraReport) reports.push([11, '1003', '2026-12-01 11:00:00+00', null, 'Neu nach der ersten Übernahme', 'Motor', 'neu', null, null, null, null, 'kann_warten', null, null, null, null, null]);
+  if (extraReport) reports.push([11, '1003', '2026-11-30 11:00:00+00', null, 'Neu nach der ersten Übernahme', 'Motor', 'neu', null, null, null, null, 'kann_warten', null, null, null, null, null]);
   const sql = [
     copy('locations', 'id, name', [[1, 'Werkstatt Krefeld']]),
     copy('vehicles', 'id, type, manufacturer, license_plate, vin, year_built, location_id, notes, category', [
@@ -140,6 +140,7 @@ before(async () => {
   db = openDb(config.dbFile);
   for (const [u, role] of [['ws', 'werkstatt'], ['dispo1', 'dispo'], ['fahrer', 'fahrer']]) {
     await createUser(db, config, { username: u, display_name: u, role, password: 'Test-Passwort-1', must_change_password: false });
+    if (role === 'werkstatt') db.prepare('UPDATE users SET is_meister = 1 WHERE username = ?').run(u);
   }
   server = createApp({ config, db, logger: { log() {}, error() {}, warn() {} }, aiClient: fakeAi }).listen(0);
   await new Promise((r) => server.once('listening', r));
@@ -239,7 +240,7 @@ describe('Dispo: Bericht, Terminvorschlag, Bestätigung', () => {
     await dispo.login('dispo1');
     await driver.login('fahrer');
     vehicle = db.prepare(`SELECT * FROM vehicles WHERE number = '1003'`).get();
-    const r = await driver.post('/api/reports', { vehicle_id: vehicle.id, areas: ['motor'], readiness: 'nicht', description: 'Motor springt nicht an', odometer_km: 51234 });
+    const r = await driver.post('/api/reports', { vehicle_id: vehicle.id, areas: ['motor'], readiness: 'eingeschraenkt', description: 'Motor springt nicht an', odometer_km: 51234 });
     assert.equal(r.status, 201);
     reportId = r.data.report.id;
     const o = await ws.post(`/api/reports/${reportId}/order`, {});
@@ -260,7 +261,7 @@ describe('Dispo: Bericht, Terminvorschlag, Bestätigung', () => {
     assert.equal(f.status, 200);
     assert.equal(f.data.header.id_nr, '1003');
     assert.equal(f.data.header.km_stand, '51.234');
-    assert.match(f.data.body, /^1\. \d\d\.\d\d\.\d{4} – Motor \/ Antrieb: Motor springt nicht an/);
+    assert.match(f.data.body, /^\d\. \d\d\.\d\d\.\d{4} – Motor \/ Antrieb: Motor springt nicht an$/m);
   });
 
   test('Nur-PDF liefert die ausgefüllte Firmenvorlage', async () => {

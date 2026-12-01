@@ -1,6 +1,6 @@
 // Service Worker: cacht nur die App-Oberfläche (Shell). Die API läuft immer über das Netz.
 // Strategie „Netz zuerst“: online immer aktuell, offline wenigstens die Oberfläche.
-const CACHE = 'mm-shell-v3';
+const CACHE = 'mm-shell-v7';
 const SHELL = [
   '/',
   '/index.html',
@@ -28,6 +28,7 @@ const SHELL = [
   '/js/views/page-viewer.js',
   '/js/views/dispo.js',
   '/js/views/calendar.js',
+  '/js/views/my-orders.js',
 ];
 
 self.addEventListener('install', (event) => {
