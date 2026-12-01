@@ -428,18 +428,29 @@ async function mountFile(root, route, ctx, vehicleId) {
       setHtml(body, html`<div class="card empty"><p>Für dieses Fahrzeug ist kein Schaltplan hinterlegt.</p></div>`);
       return;
     }
+    // Der ganze Plan (erste Seite, Seitenzahl) – auch dann, wenn gerade gesucht wird
+    const all = state.sheetQ ? await api(`/vehicles/${vehicleId}/kb/schematic?q=`) : data;
+    const first = all.sheets[0];
     setHtml(body, html`
+      <div class="doc-grid"><div class="card doc-card">
+        <strong>${data.schematic.title}</strong>
+        <span class="muted small">${data.schematic.model}${data.schematic.document !== 'schaltplan' ? ', fahrzeugeigener Plan' : ''} · ${all.sheets.length} Seiten</span>
+        <div class="row">
+          ${first ? html`<button class="btn btn-sm btn-primary" data-action="page" data-id="${first.id}">Kompletten Schaltplan öffnen</button>` : ''}
+          ${data.schematic.has_pdf && first ? html`<a class="btn btn-sm" href="/api/kb/pages/${first.id}/pdf" target="_blank" rel="noopener">PDF öffnen</a>` : ''}
+        </div></div></div>
       <form class="toolbar" data-form="sheets" role="search">
         <input type="search" name="q" value="${state.sheetQ}" placeholder="Blatt, Titel oder Bauteil (z. B. O-52, Dieselmotor, A361)" aria-label="Schaltplan durchsuchen">
         <button class="btn" type="submit">Suchen</button>
-        ${data.schematic.has_pdf ? html`<a class="btn" href="/api/kb/pages/${data.sheets[0]?.id ?? 0}/pdf" target="_blank" rel="noopener">Gesamtes PDF</a>` : ''}
       </form>
-      <p class="muted small">${data.schematic.title} (${data.schematic.model}${data.schematic.document !== 'schaltplan' ? ', fahrzeugeigener Plan' : ''}) – Blatt antippen zum Ansehen.</p>
-      <div class="table-wrap"><table class="data">
-        <thead><tr><th>Blatt</th><th>Titel</th><th class="right">PDF-Seite</th></tr></thead>
-        <tbody>${data.sheets.map((s) => html`<tr class="clickable" data-action="page" data-id="${s.id}">
-          <td class="nowrap"><strong>${s.sheet_key || '–'}</strong></td><td>${s.title}</td><td class="right">${s.page_no}</td></tr>`)}</tbody>
-      </table></div>`);
+      <details class="card msg" ${state.sheetQ ? html`open` : ''}>
+        <summary><strong>${state.sheetQ ? 'Treffer' : 'Einzelne Blätter'}</strong> <span class="muted small">(${data.sheets.length}) – Blatt antippen zum Ansehen</span></summary>
+        ${data.sheets.length ? html`<div class="table-wrap"><table class="data">
+          <thead><tr><th>Blatt</th><th>Titel</th><th class="right">PDF-Seite</th></tr></thead>
+          <tbody>${data.sheets.map((s) => html`<tr class="clickable" data-action="page" data-id="${s.id}">
+            <td class="nowrap"><strong>${s.sheet_key || '–'}</strong></td><td>${s.title}</td><td class="right">${s.page_no}</td></tr>`)}</tbody>
+        </table></div>` : html`<p class="muted">Keine Treffer.</p>`}
+      </details>`);
   }
 
   async function renderBauteile() {
