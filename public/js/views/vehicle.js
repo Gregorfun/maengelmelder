@@ -443,8 +443,22 @@ async function mountFile(root, route, ctx, vehicleId) {
   }
 
   async function renderBauteile() {
-    const { components } = await api(`/vehicles/${vehicleId}/kb/components?q=${encodeURIComponent(state.compQ)}`);
+    const [{ components }, { documents }] = await Promise.all([
+      api(`/vehicles/${vehicleId}/kb/components?q=${encodeURIComponent(state.compQ)}`),
+      api(`/vehicles/${vehicleId}/kb/docs`),
+    ]);
+    // Original-BMK-Listen des Herstellers (Dokumente „bauteilliste-…“ der Wissensdaten)
+    const originals = documents.filter((d) => d.document.startsWith('bauteilliste'));
     setHtml(body, html`
+      ${originals.length ? html`<h2 class="section-title">Original-BMK-Listen</h2>
+        <div class="doc-grid">${originals.map((d) => html`<div class="card doc-card">
+          <strong>${d.title}</strong>
+          <span class="muted small">${d.model} · ${d.pages} Seiten</span>
+          <div class="row">
+            <button class="btn btn-sm" data-action="page" data-id="${d.first_page_id}">Öffnen</button>
+            ${d.has_pdf ? html`<a class="btn btn-sm" href="/api/kb/pages/${d.first_page_id}/pdf" target="_blank" rel="noopener">PDF öffnen</a>` : ''}
+          </div></div>`)}</div>
+        <h2 class="section-title">Bauteile suchen</h2>` : ''}
       <form class="toolbar" data-form="components" role="search">
         <input type="search" name="q" value="${state.compQ}" placeholder="BMK (z. B. A361, B205) oder Bezeichnung" aria-label="Bauteil suchen">
         <button class="btn" type="submit">Suchen</button>
