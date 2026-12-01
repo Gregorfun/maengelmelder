@@ -126,6 +126,10 @@ before(async () => {
   const page = db.prepare(`INSERT INTO kb_pages (crane_model, document, document_title, page_no, text) VALUES
     ('LTM1090-4.2', 'diagnosehandbuch', 'Diagnosehandbuch', 12, 'Luftfilterunterdruckgeber prüfen: Widerstand messen')`).run();
   db.prepare(`INSERT INTO kb_pages_fts(rowid, text) VALUES (?, 'Luftfilterunterdruckgeber prüfen: Widerstand messen')`).run(page.lastInsertRowid);
+  // Schulungsunterlage (gilt für alle Modelle) – wird nach dem Diagnosehandbuch angeboten
+  const training = db.prepare(`INSERT INTO kb_pages (crane_model, document, document_title, page_no, text) VALUES
+    ('Schulung', 'liccon2-test-einstellprogramme', 'LICCON Testprogramme', 40, 'Testprogramm Luftfilterunterdruckgeber anzeigen')`).run();
+  db.prepare(`INSERT INTO kb_pages_fts(rowid, text) VALUES (?, 'Testprogramm Luftfilterunterdruckgeber anzeigen')`).run(training.lastInsertRowid);
   db.prepare(`INSERT INTO legacy_repairs (vehicle_number, date, description) VALUES ('1003', '2025-02-01', 'Fehler ${CODE}: Stecker am Geber erneuert')`).run();
   const app = createApp({ config, db, logger: { log() {}, error() {}, warn() {} } });
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
@@ -156,7 +160,7 @@ describe('Reparaturhilfe im Auftrag', () => {
     assert.equal(card.help.service_ref, '308600');
     assert.deepEqual(card.help.types.map((t) => t.key), ['kurzschluss_masse', 'unterbrechung']);
     assert.equal(card.components[0].bmk, 'A750');
-    assert.equal(card.manual_pages.length, 1);
+    assert.deepEqual(card.manual_pages.map((p) => p.title), ['Diagnosehandbuch', 'LICCON Testprogramme']);
     assert.equal(card.experience.history.length, 1);
     assert.equal(card.experience.total, 0);
     assert.deepEqual(data.order.findings, []);

@@ -380,7 +380,7 @@ export function faultTypes(shortText, parsed) {
 
 /** Suchbegriffe für Handbuchseiten: lange Hauptwörter aus dem Kurztext. */
 export function searchWords(shortText) {
-  const stop = /^(kurzschluss|masse|versorgungsspannung|unterbrechung|drahtbruch|fehler|fehlerhaft|signal|teilnehmer|oberwagen|unterwagen|steuergeraet|steuerung|bedienung|abschaltung|spannung|leitung|ausserhalb|unplausibel|gestoert|meldet|nicht|wurde|zwischen)$/i;
+  const stop = /^(kurzschluss|masse|versorgungsspannung|unterbrechung|drahtbruch|fehler|fehlerhaft|signal|teilnehmer|oberwagen|unterwagen|steuergeraet|steuerung|bedienung|abschaltung|spannung|leitung|ausserhalb|unplausibel|gestoert|meldet|nicht|wurde|zwischen|betriebszustand|einstellungen|parameter|konfiguriert|softwareversion|kompatibel|laufzeit|abgezogen|selbsttest|tolerierbaren|blocktransfer|angebaut|besitzt|ungueltig|ungueltige|maximaler|minimaler|ueberschritten|unterschritten)$/i;
   const words = subjectOf(shortText).split(/[^A-Za-zÄÖÜäöüß-]+/)
     .map((w) => w.replace(/^-+|-+$/g, ''))
     .filter((w) => w.length >= 7 && !stop.test(w));
@@ -431,8 +431,26 @@ export function helpFor(error) {
 
 const inList = (list) => list.map(() => '?').join(',') || "''";
 
-/** Handbücher, in denen Prüfabläufe stehen (Stichwortsuche). */
-const MANUAL_DOCS = ['diagnosehandbuch', 'liccon2-test-einstellprogramme'];
+/** Handbücher des Kranmodells, in denen Prüfabläufe stehen (Stichwortsuche). */
+const MANUAL_DOCS = ['diagnosehandbuch'];
+/**
+ * Schulungsunterlagen gelten für alle Liebherr-Krane und liegen unter dem Modell „Schulung“
+ * (LICCON-Test-/Einstellprogramme, Lenkung, SCR-Anlage, Wegfahrsperre, Allison-Getriebe).
+ */
+const TRAINING_MODEL = 'Schulung';
+// Fachunterlagen nur, wenn der Fehler ihr Thema betrifft – sonst liefert die Stichwortsuche
+// z. B. zu einem Längengeber der Abstützung Seiten aus der SCR-Schulung.
+const TRAINING_DOCS = [
+  { document: 'liccon2-test-einstellprogramme' },
+  { document: 'liebherr-lenkung', topic: /lenk/i },
+  { document: 'liebherr-scr-anlagen', topic: /harnstoff|adblue|\bscr\b|\bnox\b|dosier|abgasnachbehandlung/i },
+  { document: 'wegfahrsperre', topic: /wegfahrsperre/i },
+  { document: 'allison-wt', topic: /allison|getriebe|wandler|retarder|intarder/i },
+];
+
+function trainingDocsFor(shortText) {
+  return TRAINING_DOCS.filter((d) => !d.topic || d.topic.test(shortText || '')).map((d) => d.document);
+}
 
 /** Bauteile, Messpunkt und Schaltplan-Blatt zu einem Herstellereintrag (wie in der Fahrzeugakte). */
 export function errorDetails(db, e, schematic = null) {
@@ -465,18 +483,24 @@ export function errorDetails(db, e, schematic = null) {
   };
 }
 
-/** Passende Seiten im Diagnosehandbuch und in den Test-/Einstellprogrammen (Stichwortsuche). */
+/** Passende Seiten im Diagnosehandbuch des Modells und in den Schulungsunterlagen (Stichwortsuche). */
 export function manualPages(db, model, shortText, limit = 3) {
   const words = searchWords(shortText).map((w) => w.replace(/["*^:()]/g, '')).filter(Boolean);
   if (!words.length) return [];
-  const find = (match) => db.prepare(`
+  const training = trainingDocsFor(shortText);
+  // Das Diagnosehandbuch des Modells zuerst, danach die Schulungsunterlagen
+  const find = (match, docs) => db.prepare(`
     SELECT p.id, p.document_title AS title, p.page_no
     FROM kb_pages_fts JOIN kb_pages p ON p.id = kb_pages_fts.rowid
-    WHERE kb_pages_fts MATCH ? AND p.crane_model = ? AND p.document IN (${inList(MANUAL_DOCS)})
-    ORDER BY rank LIMIT ?`).all(match, model, ...MANUAL_DOCS, limit);
+    WHERE kb_pages_fts MATCH ?
+      AND ((p.crane_model = ? AND p.document IN (${inList(MANUAL_DOCS)}))
+        OR (p.crane_model = ? AND p.document IN (${inList(docs)})))
+    ORDER BY p.crane_model = ? DESC, rank LIMIT ?`)
+    .all(match, model, ...MANUAL_DOCS, TRAINING_MODEL, ...docs, model, limit);
   try {
-    let hits = find(words.map((w) => `"${w}"`).join(' '));
-    if (!hits.length && words.length > 1) hits = find(`"${words[0]}"`);
+    let hits = find(words.map((w) => `"${w}"`).join(' '), training);
+    // Nur ein Wort ist ungenau: dann bloß Diagnosehandbuch und Testprogramme
+    if (!hits.length && words.length > 1) hits = find(`"${words[0]}"`, ['liccon2-test-einstellprogramme']);
     return hits;
   } catch {
     return []; // ungültige Suchanfrage – lieber keine Treffer als ein Fehler auf der Karte
