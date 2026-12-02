@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { hasRole, isMeister, requireMeister, requireRole } from '../auth.js';
+import { can, requirePerm } from '../auth.js';
 import { HttpError, id, notFound, number, oneOf, text } from '../http.js';
 import {
   addOrderEvent, confirmedDispoDate, createReport, formatReportNumber, getMechanic, getOrder, getReport, inboxReports, listOrders,
@@ -34,10 +34,41 @@ function safeJson(s) {
   }
 }
 
+/**
+ * Begrenzung für Meldungen ohne Anmeldung: je IP höchstens 20 in 15 Minuten und 60 am Tag, insgesamt 200 je Stunde
+ * (großzügig, weil sich alle Handys im Firmen-WLAN eine Adresse teilen).
+ * Schützt die Werkstatt vor versehentlichem Mehrfachsenden und vor Missbrauch der offenen Meldeseite.
+ */
+export function guestLimiter({ perIpShort = 20, perIpDay = 60, total = 200 } = {}) {
+  const hits = new Map();
+  const windows = [['s', 15 * 60_000, perIpShort], ['d', 24 * 3_600_000, perIpDay]];
+  let all = [];
+  const recent = (key, ms, now) => (hits.get(key) || []).filter((t) => now - t < ms);
+  return {
+    check(ip) {
+      const now = Date.now();
+      all = all.filter((t) => now - t < 3_600_000);
+      if (all.length >= total) throw new HttpError(429, 'Gerade gehen sehr viele Meldungen ein. Bitte in einigen Minuten erneut versuchen oder die Werkstatt anrufen.');
+      for (const [k, ms, max] of windows) {
+        if (recent(`${k}:${ip}`, ms, now).length >= max) {
+          throw new HttpError(429, 'Von diesem Gerät wurden gerade sehr viele Meldungen gesendet. Bitte später erneut versuchen oder die Werkstatt anrufen.');
+        }
+      }
+    },
+    hit(ip) {
+      const now = Date.now();
+      all.push(now);
+      for (const [k, ms] of windows) hits.set(`${k}:${ip}`, [...recent(`${k}:${ip}`, ms, now), now]);
+      if (hits.size > 10_000) hits.clear();
+    },
+  };
+}
+
 export default function reportRoutes({ db, config, logger, aiClient }) {
   const r = Router();
   const upload = createUpload(config);
-  const workshop = requireRole('werkstatt');
+  const workshop = requirePerm('werkstatt_sehen');
+  const requireMeister = requirePerm('zuordnen');
 
   const vehicleText = (v) => [v.number, v.name].filter(Boolean).join(' ');
   const orderRoute = (orderId) => `werkstatt/board/auftrag/${orderId}`;
@@ -73,30 +104,34 @@ export default function reportRoutes({ db, config, logger, aiClient }) {
     });
   }
 
+  /** Formularfelder einer Meldung prüfen (gemeinsam für angemeldete und QR-Meldungen). */
+  function reportData(b, { allowNotReady }) {
+    const vehicleId = number(b.vehicle_id, 'Fahrzeug', { required: true, integer: true, min: 1 });
+    if (b.readiness === 'nicht' && !allowNotReady) {
+      throw new HttpError(403, '„Nicht einsatzbereit“ kann nur die Werkstatt setzen. Bei Gefahr bitte sofort die Werkstatt anrufen.');
+    }
+    const vehicle = db.prepare('SELECT id, active FROM vehicles WHERE id = ?').get(vehicleId);
+    if (!vehicle || !vehicle.active) throw new HttpError(400, 'Fahrzeug unbekannt oder nicht aktiv.');
+    const lat = number(b.latitude, 'Breitengrad', { min: -90, max: 90 });
+    const lng = number(b.longitude, 'Längengrad', { min: -180, max: 180 });
+    return {
+      vehicle_id: vehicleId,
+      areas: parseAreas(b.areas),
+      readiness: oneOf(b.readiness, 'Einsatzbereitschaft', READINESS_KEYS),
+      description: text(b.description, 'Beschreibung', { required: true, min: 3, max: 4000 }),
+      odometer_km: number(b.odometer_km, 'Kilometerstand', { integer: true, min: 0, max: 9_999_999 }),
+      operating_hours: number(b.operating_hours, 'Betriebsstunden', { min: 0, max: 999_999 }),
+      location_text: text(b.location_text, 'Standort', { max: 300 }),
+      latitude: lat != null && lng != null ? lat : null,
+      longitude: lat != null && lng != null ? lng : null,
+    };
+  }
+
   // Neue Meldung (Multipart mit Dateien „files“ oder JSON ohne Dateien)
-  r.post('/', requireRole('fahrer'), upload.array('files', MAX_FILES), (req, res) => {
+  r.post('/', requirePerm('melden'), upload.array('files', MAX_FILES), (req, res) => {
     const files = req.files || [];
     try {
-      const b = req.body ?? {};
-      const vehicleId = number(b.vehicle_id, 'Fahrzeug', { required: true, integer: true, min: 1 });
-      if (b.readiness === 'nicht' && !hasRole(req.user, 'mechaniker')) {
-        throw new HttpError(403, '„Nicht einsatzbereit“ kann nur die Werkstatt setzen. Bei Gefahr bitte sofort die Werkstatt anrufen.');
-      }
-      const vehicle = db.prepare('SELECT id, active FROM vehicles WHERE id = ?').get(vehicleId);
-      if (!vehicle || !vehicle.active) throw new HttpError(400, 'Fahrzeug unbekannt oder nicht aktiv.');
-      const lat = number(b.latitude, 'Breitengrad', { min: -90, max: 90 });
-      const lng = number(b.longitude, 'Längengrad', { min: -180, max: 180 });
-      const data = {
-        vehicle_id: vehicleId,
-        areas: parseAreas(b.areas),
-        readiness: oneOf(b.readiness, 'Einsatzbereitschaft', READINESS_KEYS),
-        description: text(b.description, 'Beschreibung', { required: true, min: 3, max: 4000 }),
-        odometer_km: number(b.odometer_km, 'Kilometerstand', { integer: true, min: 0, max: 9_999_999 }),
-        operating_hours: number(b.operating_hours, 'Betriebsstunden', { min: 0, max: 999_999 }),
-        location_text: text(b.location_text, 'Standort', { max: 300 }),
-        latitude: lat != null && lng != null ? lat : null,
-        longitude: lat != null && lng != null ? lng : null,
-      };
+      const data = reportData(req.body ?? {}, { allowNotReady: can(req.user, 'melden_nicht_einsatzbereit') });
       const reportId = createReport(db, req.user.id, data, files);
       const report = getReport(db, reportId);
       res.status(201).json({ report });
@@ -107,7 +142,51 @@ export default function reportRoutes({ db, config, logger, aiClient }) {
     }
   });
 
-  r.get('/mine', requireRole('fahrer'), (req, res) => {
+  /* ---------- Melden ohne Anmeldung (QR-Code am Fahrzeug): Name Pflicht, Telefon freiwillig */
+  const guestLimit = guestLimiter();
+
+  // Fahrzeug zum QR-Code / zur eingegebenen Nummer bzw. zum Kennzeichen – nur aktive, nur Stammdaten
+  r.get('/public/vehicle', (req, res) => {
+    const raw = text(req.query.nr ?? req.query.kennzeichen, 'Fahrzeugnummer oder Kennzeichen', { required: true, max: 200 });
+    let nr = raw.split('|')[0].trim();
+    try {
+      nr = new URL(raw).searchParams.get('v') || nr;
+    } catch { /* keine URL */ }
+    const cols = 'SELECT id, number, name, plate, type FROM vehicles WHERE active = 1';
+    const plateKey = nr.toUpperCase().replace(/[\s-]+/g, '');
+    const v = (req.query.kennzeichen === undefined ? db.prepare(`${cols} AND number = ?`).get(nr) : null)
+      || (plateKey ? db.prepare(`${cols} AND REPLACE(REPLACE(UPPER(plate), ' ', ''), '-', '') = ? AND plate <> '' ORDER BY id LIMIT 1`).get(plateKey) : null);
+    if (!v) throw new HttpError(404, `Fahrzeug „${nr}“ ist nicht bekannt oder nicht aktiv.`);
+    res.json({ vehicle: { ...v, active: true } });
+  });
+
+  r.post('/public', (req, res, next) => {
+    guestLimit.check(req.ip);
+    next();
+  }, upload.array('files', MAX_FILES), (req, res) => {
+    const files = req.files || [];
+    try {
+      const b = req.body ?? {};
+      if (b.website) throw new HttpError(400, 'Meldung abgelehnt.'); // Falle für Bots (unsichtbares Feld)
+      const name = text(b.reporter_name, 'Ihr Name', { required: true, min: 2, max: 80 });
+      if (!/\p{L}{2,}/u.test(name)) throw new HttpError(400, 'Bitte Ihren Vor- und Nachnamen angeben.');
+      const phone = text(b.reporter_phone, 'Telefon', { max: 40 });
+      if (phone && !/^\+?[\d\s/()-]{5,}$/.test(phone)) throw new HttpError(400, 'Telefon: bitte nur Ziffern, Leerzeichen, +, /, - angeben.');
+      const data = reportData(b, { allowNotReady: false });
+      const guest = db.prepare(`SELECT id FROM users WHERE username = 'qr-meldung'`).get();
+      if (!guest) throw new HttpError(500, 'Systemkonto für Meldungen ohne Anmeldung fehlt.');
+      const reportId = createReport(db, guest.id, { ...data, guest_name: name, guest_phone: phone }, files);
+      guestLimit.hit(req.ip);
+      const report = getReport(db, reportId);
+      res.status(201).json({ report: { number: report.number, vehicle: report.vehicle, created_at: report.created_at } });
+      notifyNewReport(report, null);
+    } catch (err) {
+      removeFiles(files);
+      throw err;
+    }
+  });
+
+  r.get('/mine', requirePerm('melden'), (req, res) => {
     res.json({ reports: listReports(db, { where: 'r.reporter_id = ?', params: [req.user.id], limit: 100 }) });
   });
 
@@ -122,12 +201,12 @@ export default function reportRoutes({ db, config, logger, aiClient }) {
       const a = db.prepare('SELECT created_at, ai_json IS NOT NULL AS ai FROM report_analyses WHERE report_id = ?').get(rep.id);
       rep.analysis = a ? { created_at: a.created_at, ai: Boolean(a.ai) } : null;
     }
-    res.json({ reports, can_assign: isMeister(req.user), ai_enabled: config.aiEnabled });
+    res.json({ reports, can_assign: can(req.user, 'zuordnen'), ai_enabled: config.aiEnabled });
   });
 
-  r.get('/:id', requireRole('fahrer'), (req, res) => {
+  r.get('/:id', requirePerm('melden', 'werkstatt_sehen'), (req, res) => {
     const report = getReport(db, id(req.params.id, 'Meldung'));
-    if (!report || (!hasRole(req.user, 'werkstatt') && report.reporter.id !== req.user.id)) throw notFound('Meldung');
+    if (!report || (!can(req.user, 'werkstatt_sehen') && report.reporter.id !== req.user.id)) throw notFound('Meldung');
     res.json({ report });
   });
 
@@ -152,10 +231,10 @@ export default function reportRoutes({ db, config, logger, aiClient }) {
     res.json({ analysis });
   });
 
-  r.get('/:id/analysis', requireRole('mechaniker'), (req, res) => {
+  r.get('/:id/analysis', requirePerm('auftraege_eigene', 'werkstatt_sehen'), (req, res) => {
     const reportId = id(req.params.id, 'Meldung');
     const rep = db.prepare(`SELECT r.id, o.mechanic_id FROM reports r LEFT JOIN orders o ON o.id = r.order_id WHERE r.id = ?`).get(reportId);
-    if (!rep || (!hasRole(req.user, 'werkstatt') && rep.mechanic_id !== req.user.id)) throw notFound('Meldung');
+    if (!rep || (!can(req.user, 'werkstatt_sehen') && rep.mechanic_id !== req.user.id)) throw notFound('Meldung');
     res.json({ analysis: getAnalysis(db, reportId) });
   });
 

@@ -1,13 +1,13 @@
 // Posteingang des angemeldeten Benutzers.
 import { Router } from 'express';
-import { requireAnyRole } from '../auth.js';
+import { requireUser } from '../auth.js';
 import { id, notFound } from '../http.js';
 
 const LIMIT = 50;
 
 export default function messageRoutes({ db }) {
   const r = Router();
-  r.use(requireAnyRole('fahrer', 'mechaniker', 'werkstatt', 'dispo'));
+  r.use(requireUser);
 
   const unread = (userId) => db.prepare('SELECT COUNT(*) FROM messages WHERE user_id = ? AND read_at IS NULL').pluck().get(userId);
 

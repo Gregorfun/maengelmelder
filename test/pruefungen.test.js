@@ -34,7 +34,7 @@ before(async () => {
   for (const [u, r] of [['f1', 'fahrer'], ['m1', 'mechaniker'], ['w1', 'werkstatt'], ['w2', 'werkstatt'], ['a1', 'admin'], ['d1', 'dispo']]) {
     ids[u] = Number(await createUser(db, config, { username: u, display_name: `Name ${u}`, role: r, password: 'passwort-123' }));
   }
-  db.prepare(`UPDATE users SET is_meister = 1 WHERE username = 'w1'`).run();
+  db.prepare(`UPDATE users SET role = 'werkstattleiter' WHERE username = 'w1'`).run();
   const now = new Date().toISOString();
   const ins = db.prepare(`INSERT INTO vehicles (number, name, plate, type, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)`);
   kran = Number(ins.run('1012', 'Liebherr LTM 1110-5.1', 'SO-FB 1012', 'kran', now, now).lastInsertRowid);

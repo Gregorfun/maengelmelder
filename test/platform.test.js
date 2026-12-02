@@ -100,7 +100,7 @@ before(async () => {
   for (const [u, r] of [['f1', 'fahrer'], ['f2', 'fahrer'], ['w1', 'werkstatt']]) {
     await createUser(db, config, { username: u, display_name: u, role: r, password: 'passwort-123' });
   }
-  db.prepare(`UPDATE users SET is_meister = 1 WHERE role = 'werkstatt'`).run();
+  db.prepare(`UPDATE users SET role = 'werkstattleiter' WHERE role = 'werkstatt'`).run();
   const app = createApp({ config, db, logger: { log() {}, error: console.error } });
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   base = `http://127.0.0.1:${server.address().port}`;

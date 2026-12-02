@@ -71,7 +71,7 @@ before(async () => {
   await ensureInitialAdmin(db, config, { log() {} });
   await createUser(db, config, { username: 'fahrer1', display_name: 'Fritz Fahrer', role: 'fahrer', password: 'fahrer-pass-1' });
   mechanicId = Number(await createUser(db, config, { username: 'werk1', display_name: 'Wera Werkstatt', role: 'werkstatt', password: 'werk-pass-1' }));
-  db.prepare('UPDATE users SET is_meister = 1 WHERE id = ?').run(mechanicId); // Werkstattmeister: ordnet zu
+  db.prepare("UPDATE users SET role = 'werkstattleiter' WHERE id = ?").run(mechanicId); // Werkstattleiter: ordnet zu
   const now = new Date().toISOString();
   vehicleId = Number(db.prepare(`INSERT INTO vehicles (number, name, plate, type, active, created_at, updated_at)
     VALUES ('K-07', 'Liebherr LTM 1050', 'AB-K 107', 'kran', 1, ?, ?)`).run(now, now).lastInsertRowid);

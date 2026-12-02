@@ -4,9 +4,11 @@ import { ROLES, VEHICLE_TYPES, labelOf } from '../constants.js';
 import { typeLabel, vehicleStatusBadge } from '../components.js';
 import { confirmDialog, formDialog } from '../dialog.js';
 import { $, html, setHtml, toast } from '../util.js';
+import { mountRoles } from './roles-matrix.js';
 
 const SECTIONS = [
   { key: 'benutzer', label: 'Benutzer' },
+  { key: 'rollen', label: 'Rollen & Rechte' },
   { key: 'fahrzeuge', label: 'Fahrzeuge' },
 ];
 
@@ -47,9 +49,7 @@ export async function mount(root, route, ctx) {
           <td data-label="Rolle">
             <select data-role-select="${u.id}" aria-label="Rolle von ${u.display_name}">
               ${ROLES.map((r) => html`<option value="${r.key}" ${u.role === r.key ? html`selected` : ''}>${r.label}</option>`)}
-            </select>
-            ${u.role === 'werkstatt' ? html`<label class="check small meister-check"><input type="checkbox" data-meister="${u.id}" ${u.meister_flag ? 'checked' : ''}>
-              Werkstattmeister / Vertretung</label>` : ''}</td>
+            </select></td>
           <td data-label="Status">${u.active ? html`<span class="badge badge-green">aktiv</span>` : html`<span class="badge">deaktiviert</span>`}
             ${u.must_change_password ? html`<span class="badge badge-orange">muss PW ändern</span>` : ''}</td>
           <td data-label="Telegram">${u.telegram_chat_id ? html`<span class="badge badge-green" title="Chat ${u.telegram_chat_id}">verknüpft</span>
@@ -61,11 +61,8 @@ export async function mount(root, route, ctx) {
           </div></td>
         </tr>`)}</tbody>
       </table></div>
-      <p class="muted small">Rollen: Fahrer = melden und eigene Meldungen sehen ·
-      Mechaniker = nur die eigenen, vom Meister zugeordneten Aufträge bearbeiten, Fahrzeugakte lesen, melden ·
-      Werkstatt = alle Meldungen, Aufträge und Fahrzeugakten; mit Haken <strong>Werkstattmeister / Vertretung</strong> zusätzlich
-      Fehleranalyse und Zuordnung der Meldungen an die Mechaniker (mehrere möglich, z. B. Meister und Vertreter) ·
-      Dispo = nur Mängelberichte der Werkstatt und Kalender, schlägt Reparaturtermine vor · Admin = alles, darf auch zuordnen, zusätzlich Verwaltung.
+      <p class="muted small">Rollen in der Abfolge: ${ROLES.filter((r) => r.key !== 'dispo').map((r) => r.label).join(' → ')}, dazu die Dispo als eigener Zweig.
+      Was jede Rolle sehen und bearbeiten darf, steht unter <a href="#/verwaltung/rollen">Rollen &amp; Rechte</a>.
       ${ctx.config.telegram_enabled ? 'Telegram: Werkstatt und Admins bekommen neue Meldungen und Terminvorschläge, die Dispo neue Mängelberichte.' : 'Telegram ist nicht eingerichtet (TELEGRAM_BOT_TOKEN in .env).'}</p>`);
   }
 
@@ -75,15 +72,15 @@ export async function mount(root, route, ctx) {
       <label class="field"><span>Name (wird angezeigt)</span><input name="display_name" maxlength="100" required></label>
       <label class="field"><span>Benutzername</span><input name="username" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <small>2–40 Zeichen: Buchstaben ohne Umlaute, Ziffern, . _ -</small></label>
-      <label class="field"><span>Rolle</span><select name="role">${ROLES.map((r) => html`<option value="${r.key}">${r.label}</option>`)}</select></label>
-      <label class="check"><input type="checkbox" name="is_meister"> Werkstattmeister / Vertretung <small class="muted">(nur Rolle Werkstatt: ordnet Meldungen den Mechanikern zu)</small></label>
+      <label class="field"><span>Rolle</span><select name="role" data-role-new>${ROLES.map((r) => html`<option value="${r.key}">${r.label}</option>`)}</select></label>
+      <p class="small muted" data-role-hint>${ROLES[0].hint}</p>
       ${withPassword ? html`<label class="field"><span>Start-Passwort</span><input name="password" value="${pw}" minlength="8" required autocomplete="off">
         <small>Bitte notieren und dem Benutzer mitteilen.</small></label>
       <label class="check"><input type="checkbox" name="must_change_password" checked> Passwort bei erster Anmeldung ändern</label>` : ''}`;
   }
 
   async function newUser() {
-    const result = await formDialog({
+    const pending = formDialog({
       title: 'Neuer Benutzer',
       content: userForm(),
       okLabel: 'Anlegen',
@@ -93,12 +90,18 @@ export async function mount(root, route, ctx) {
           display_name: fd.get('display_name'),
           username: fd.get('username'),
           role: fd.get('role'),
-          is_meister: fd.get('is_meister') === 'on',
           password: fd.get('password'),
           must_change_password: fd.get('must_change_password') === 'on',
         },
       }).then((r) => ({ ...r, password: fd.get('password') })),
     });
+    // Kurzbeschreibung der gewählten Rolle
+    const dlg = document.querySelector('dialog.dlg:last-of-type');
+    const sel = dlg?.querySelector('[data-role-new]');
+    sel?.addEventListener('change', () => {
+      dlg.querySelector('[data-role-hint]').textContent = ROLES.find((r) => r.key === sel.value)?.hint || '';
+    });
+    const result = await pending;
     if (result) {
       toast(`Benutzer ${result.user.username} angelegt.`, 'ok');
       await loadUsers();
@@ -334,13 +337,6 @@ export async function mount(root, route, ctx) {
   });
 
   root.addEventListener('change', async (e) => {
-    const meister = e.target.closest('[data-meister]');
-    if (meister) {
-      const mu = users.find((x) => x.id === Number(meister.dataset.meister));
-      await patchUser(mu, { is_meister: meister.checked },
-        meister.checked ? `${mu.display_name} ist Werkstattmeister / Vertretung.` : `${mu.display_name} ordnet nicht mehr zu.`);
-      return;
-    }
     const sel = e.target.closest('[data-role-select]');
     if (!sel) return;
     const u = users.find((x) => x.id === Number(sel.dataset.roleSelect));
@@ -353,6 +349,7 @@ export async function mount(root, route, ctx) {
     setHtml(body, html`<p class="loading">Wird geladen …</p>`);
     try {
       if (section === 'benutzer') await loadUsers();
+      else if (section === 'rollen') await mountRoles(body);
       else await loadVehicles();
     } catch (e) {
       setHtml(body, html`<div class="card empty"><p>${e.message}</p></div>`);

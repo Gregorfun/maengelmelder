@@ -56,7 +56,8 @@ export async function createUser(db, config, { username, display_name, role, pas
 
 /** Legt beim allerersten Start das Admin-Konto an. */
 export async function ensureInitialAdmin(db, config, logger = console) {
-  const { n } = db.prepare('SELECT COUNT(*) AS n FROM users').get();
+  // Systemkonten (z. B. „qr-meldung“ für Meldungen ohne Anmeldung) zählen nicht
+  const { n } = db.prepare(`SELECT COUNT(*) AS n FROM users WHERE username NOT IN ('qr-meldung', 'plattform')`).get();
   if (n > 0) return null;
   const generated = !config.adminPassword;
   const password = config.adminPassword || crypto.randomBytes(12).toString('base64url');
@@ -86,7 +87,7 @@ export async function ensureInitialAdmin(db, config, logger = console) {
 }
 
 export function getMechanic(db, mechanicId) {
-  const m = db.prepare(`SELECT id, display_name FROM users WHERE id = ? AND active = 1 AND role IN ('mechaniker','werkstatt','admin')`).get(mechanicId);
+  const m = db.prepare(`SELECT id, display_name FROM users WHERE id = ? AND active = 1 AND role IN ('mechaniker','werkstatt','werkstattleiter','admin')`).get(mechanicId);
   if (!m) throw new HttpError(400, 'Mechaniker: unbekannt oder nicht aktiv.');
   return m;
 }
@@ -172,7 +173,9 @@ function reportJson(row) {
     id: row.id,
     number: formatReportNumber(row.number),
     vehicle: { id: row.vehicle_id, number: row.vehicle_number, name: row.vehicle_name, plate: row.vehicle_plate, type: row.vehicle_type },
-    reporter: { id: row.reporter_id, name: row.reporter_name },
+    reporter: row.guest_name
+      ? { id: row.reporter_id, name: row.guest_name, phone: row.guest_phone || '', guest: true }
+      : { id: row.reporter_id, name: row.reporter_name },
     areas: sortAreas(JSON.parse(row.areas_json)),
     readiness: row.readiness,
     description: row.description,
@@ -212,10 +215,10 @@ export function createReport(db, userId, data, files) {
     const number = nextReportNumber(db);
     const info = db.prepare(`
       INSERT INTO reports (number, vehicle_id, reporter_id, readiness, description, odometer_km, operating_hours,
-                           location_text, latitude, longitude, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'neu', ?, ?)`).run(
+                           location_text, latitude, longitude, status, created_at, updated_at, guest_name, guest_phone)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'neu', ?, ?, ?, ?)`).run(
       number, data.vehicle_id, userId, data.readiness, data.description, data.odometer_km, data.operating_hours,
-      data.location_text, data.latitude, data.longitude, now, now,
+      data.location_text, data.latitude, data.longitude, now, now, data.guest_name ?? '', data.guest_phone ?? '',
     );
     const reportId = info.lastInsertRowid;
     const addArea = db.prepare('INSERT INTO report_areas (report_id, area) VALUES (?, ?)');

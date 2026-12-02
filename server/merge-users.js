@@ -13,10 +13,10 @@ export const USER_REFS = [
   ['dispo_requests', 'created_by'], ['appointments', 'created_by'], ['appointments', 'decided_by'],
   ['messages', 'user_id'], ['report_analyses', 'created_by'], ['repair_findings', 'created_by'],
   ['inspections', 'created_by'], ['inspection_log', 'created_by'],
-  ['inspection_imports', 'created_by'], ['inspection_imports', 'undone_by'],
+  ['inspection_imports', 'created_by'], ['inspection_imports', 'undone_by'], ['role_permissions', 'updated_by'],
 ];
 
-const RANK = { fahrer: 1, mechaniker: 2, werkstatt: 3, admin: 4 };
+const RANK = { fahrer: 1, mechaniker: 2, werkstatt: 3, werkstattleiter: 4, admin: 5 };
 
 export function mergeUsers(db, fromId, toId, { takePassword = false } = {}) {
   if (fromId === toId) throw new HttpError(400, 'Quell- und Zielkonto sind identisch.');
@@ -39,10 +39,10 @@ export function mergeUsers(db, fromId, toId, { takePassword = false } = {}) {
     }
     // Rolle: die höhere; Dispo bleibt Dispo, wenn beide Dispo sind
     const role = (RANK[from.role] ?? 0) > (RANK[to.role] ?? 0) ? from.role : to.role;
-    db.prepare(`UPDATE users SET role = ?, is_meister = MAX(is_meister, ?), email = COALESCE(NULLIF(email, ''), ?),
+    db.prepare(`UPDATE users SET role = ?, email = COALESCE(NULLIF(email, ''), ?),
         telegram_chat_id = COALESCE(NULLIF(telegram_chat_id, ''), ?), active = 1, updated_at = ?
       ${takePassword ? ', password_hash = ?, must_change_password = ?' : ''} WHERE id = ?`)
-      .run(role, from.is_meister ?? 0, from.email || '', from.telegram_chat_id || null, now,
+      .run(role, from.email || '', from.telegram_chat_id || null, now,
         ...(takePassword ? [from.password_hash, from.must_change_password] : []), toId);
     db.prepare(`UPDATE users SET active = 0, telegram_chat_id = NULL, updated_at = ? WHERE id = ?`).run(now, fromId);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(fromId);

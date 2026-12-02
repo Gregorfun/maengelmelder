@@ -6,9 +6,11 @@ Stand: 02.12.2026
       Dann `ANTHROPIC_API_KEY=sk-ant-…` in `.env` eintragen und `sudo werkstatt-ctl app-restart` ausführen. Danach den Vorschlag an einem Auftrag testen.
 - [ ] **Alte Werkstatt-Plattform abschalten (Root):** Der Container `werkstatt-app-1` läuft noch, ist über kran-support.de aber nicht mehr erreichbar.
       Die letzte Übernahme lief am 01.12.2026 um 12:03 Uhr und hat nichts Neues mehr gefunden.
-- [ ] **Werkstattmeister und Vertretung festlegen:** Unter Verwaltung → Benutzer bei den Personen (Rolle Werkstatt) den Haken
-      „Werkstattmeister / Vertretung“ setzen. Bis dahin ordnen nur die Admins zu.
-- [ ] **Mechaniker anlegen:** Für jeden Mechaniker ein Konto mit der Rolle „Mechaniker“ anlegen.
+- [ ] **Werkstattleiter festlegen:** Unter Verwaltung → Benutzer der Person (und ggf. Vertretung) die Rolle „Werkstattleiter“ geben.
+      Bis dahin ordnen nur die Admins zu und nur sie erledigen Prüfungen vorzeitig.
+- [ ] **Rechte prüfen:** Verwaltung → Rollen & Rechte einmal durchsehen; die Voreinstellung entspricht dem bisherigen Verhalten.
+- [ ] **Weitere Mechaniker anlegen:** Fabian Overbeck (f.overbeck) und Marco Schneiders (m.schneiders) sind angelegt (02.12.2026, Startpasswort, muss bei der ersten Anmeldung geändert werden).
+- [ ] **Fahrer informieren:** Melden geht jetzt ohne Konto (QR-Code am Fahrzeug scannen, Namen eintragen). Fahrer-Konten werden nicht mehr gebraucht.
 - [ ] **Telegram für weitere Benutzer:** Jede Person schreibt dem Bot @kran_support_bot einmal /start.
       Danach unter Verwaltung → Benutzer → „Chats abrufen“ den Chat verknüpfen.
 - [ ] **Prüffristen eintragen:** Vorhandene Excel-Listen unter „Prüffristen“ → „⇪ Excel importieren“ hochladen (Vorschau, dann übernehmen;
@@ -27,6 +29,9 @@ Stand: 02.12.2026
       3. Eigene Krane scannen (LiDAR mit iPhone/iPad Pro oder Photogrammetrie) und BMK-Punkte mit einem Editor setzen.
 
 ## Erledigt
+- [x] Melden ohne Anmeldung: QR scannen → Formular, Name Pflicht, Telefon freiwillig, Begrenzung gegen Missbrauch (02.12.2026)
+- [x] Rollen & Rechte: Matrix zum Anhaken, neue Rolle Werkstattleiter statt Meister-Haken (02.12.2026)
+- [x] Erledigt-Regeln: vorzeitig nur Werkstattleiter/Admin, neues Prüfdatum Pflicht (02.12.2026)
 - [x] Excel-/CSV-Import der Prüffristen für Werkstatt und Admin, mit Vorschau und Rückgängig (02.12.2026)
 - [x] Prüffristen mit Ampel, Nachweisen und Erinnerung (02.12.2026)
 - [x] Konten zusammengeführt: admin → c.dams, adming → g.machuletz (Anmeldung mit neuem Benutzernamen, bisheriges Melder-Passwort)

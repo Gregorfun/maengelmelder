@@ -16,31 +16,30 @@ import * as inspectionsView from './views/inspections.js';
 import * as trainingView from './views/training.js';
 import { scanQr } from './media.js';
 
-// Fahrer < Mechaniker < Werkstatt < Admin. Die Dispo steht außerhalb der Rangfolge (nur Dispo-Bereich und Kalender).
-const LEVEL = { fahrer: 1, mechaniker: 2, werkstatt: 3, admin: 4 };
+// Sichtbarkeit nach Rechten aus der Rechte-Matrix (Verwaltung → Rollen & Rechte); der Server prüft jede Aktion zusätzlich.
 const ROUTES = {
-  auftraege: { view: myOrdersView, only: ['mechaniker'], label: 'Meine Aufträge' },
-  melden: { view: reportView, role: 'fahrer', label: 'Melden' },
-  meine: { view: myReportsView, role: 'fahrer', label: 'Meine Meldungen' },
-  werkstatt: { view: workshopView, role: 'werkstatt', label: 'Werkstatt' },
-  dispo: { view: dispoView, roles: ['dispo', 'werkstatt'], label: 'Dispo', badge: true },
-  kalender: { view: calendarView, roles: ['dispo', 'werkstatt'], label: 'Kalender' },
-  pruefungen: { view: inspectionsView, roles: ['dispo', 'werkstatt'], label: 'Prüffristen', badge: true },
-  // Werkstatt und Admins finden die Schulung als Reiter unter „Werkstatt“; Mechaniker haben keinen Werkstatt-Bereich
-  schulung: { view: trainingView, only: ['mechaniker'], label: 'Schulung' },
-  verwaltung: { view: adminView, role: 'admin', label: 'Verwaltung' },
-  konto: { view: accountView, roles: ['fahrer', 'werkstatt', 'dispo'], label: 'Konto', hidden: true },
-  fahrzeug: { view: vehicleView, role: 'fahrer', label: 'Fahrzeug', hidden: true },
+  // Mechaniker ohne Werkstatt-Bereich: eigene Aufträge und Schulung als eigene Menüpunkte (sonst Reiter unter „Werkstatt“)
+  auftraege: { view: myOrdersView, show: (h) => h('auftraege_eigene') && !h('werkstatt_sehen'), label: 'Meine Aufträge' },
+  melden: { view: reportView, show: (h) => h('melden'), label: 'Melden' },
+  meine: { view: myReportsView, show: (h) => h('melden'), label: 'Meine Meldungen' },
+  werkstatt: { view: workshopView, show: (h) => h('werkstatt_sehen'), label: 'Werkstatt' },
+  dispo: { view: dispoView, show: (h) => h('dispo_sehen'), label: 'Dispo', badge: true },
+  kalender: { view: calendarView, show: (h) => h('dispo_sehen'), label: 'Kalender' },
+  pruefungen: { view: inspectionsView, show: (h) => h('pruef_sehen'), label: 'Prüffristen', badge: true },
+  schulung: { view: trainingView, show: (h) => h('akte_sehen') && !h('werkstatt_sehen'), label: 'Schulung' },
+  verwaltung: { view: adminView, show: (h) => h('verwaltung'), label: 'Verwaltung' },
+  konto: { view: accountView, show: () => true, label: 'Konto', hidden: true },
+  fahrzeug: { view: vehicleView, show: () => true, label: 'Fahrzeug', hidden: true },
 };
 
 const state = { user: null, config: { max_upload_mb: 50, max_files: 8 }, current: null, currentName: null };
 const main = $('#main');
 const topbar = $('#topbar');
 
-const can = (role) => Boolean(state.user) && (LEVEL[state.user.role] ?? 0) >= LEVEL[role];
-const allowed = (def) => Boolean(state.user) && (def.only ? def.only.includes(state.user.role) : true)
-  && (def.only ? true : def.roles ? state.user.role === 'admin' || def.roles.includes(state.user.role) || def.roles.some((r) => r !== 'dispo' && can(r)) : can(def.role));
-const isDispo = () => state.user?.role === 'dispo';
+const has = (perm) => Boolean(state.user?.perms?.includes(perm));
+const allowed = (def) => Boolean(state.user) && def.show(has);
+// „Dispo-Sicht“: Dispo-Bereich ja, aber weder melden noch Werkstatt (Badge zählt dann offene Mängelberichte)
+const isDispo = () => has('dispo_sehen') && !has('dispo_werkstatt');
 
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -50,9 +49,8 @@ function parseRoute() {
 }
 
 function defaultRoute() {
-  if (isDispo()) return 'dispo';
-  if (state.user?.role === 'mechaniker') return 'auftraege';
-  return can('werkstatt') ? 'werkstatt' : 'melden';
+  for (const name of ['werkstatt', 'auftraege', 'melden', 'dispo', 'pruefungen', 'verwaltung']) if (allowed(ROUTES[name])) return name;
+  return 'konto';
 }
 
 function renderTopbar(active) {
@@ -68,7 +66,7 @@ function renderTopbar(active) {
       ${state.user.must_change_password ? '' : links.map(([name, r]) => html`<a href="#/${name}" class="${name === active ? 'active' : ''}">${r.label}${r.badge ? html`<span class="nav-badge" data-badge="${name}" hidden></span>` : ''}</a>`)}
     </nav>
     <div class="userbox">
-      ${state.user.must_change_password || isDispo() ? '' : html`<button class="btn btn-sm btn-scan" data-action="scan" title="Fahrzeug-QR-Code scannen">📷 <span class="scan-label">Scannen</span></button>`}
+      ${state.user.must_change_password || !(has('melden') || has('akte_sehen') || has('werkstatt_sehen')) ? '' : html`<button class="btn btn-sm btn-scan" data-action="scan" title="Fahrzeug-QR-Code scannen">📷 <span class="scan-label">Scannen</span></button>`}
       <a href="#/konto" title="Konto / Passwort ändern">👤 <span class="uname">${state.user.display_name}</span></a>
       <button class="btn btn-sm" data-action="logout">Abmelden</button>
       ${state.user.must_change_password ? '' : html`<div class="mailbox">
@@ -220,6 +218,18 @@ async function render() {
   if (!state.user) {
     await unmountCurrent();
     renderTopbar();
+    // Ohne Anmeldung: QR-Link (#/fahrzeug/nr/…) und #/melden führen direkt zum Meldeformular (Name statt Konto)
+    if (route.name === 'melden' || route.name === 'fahrzeug') {
+      const host = freshHost();
+      const ctx = { user: null, guest: true, config: state.config, has: () => false };
+      try {
+        state.current = (await reportView.mount(host, route, ctx)) || {};
+        state.currentName = 'gast-melden';
+      } catch (e) {
+        setHtml(host, html`<div class="card empty"><p>${e.message}</p><button class="btn" data-action="reload">Neu laden</button></div>`);
+      }
+      return;
+    }
     loginView.mount(freshHost(), { onLoggedIn });
     return;
   }
@@ -236,7 +246,7 @@ async function render() {
   }
 
   renderTopbar(route.name);
-  const ctx = { user: state.user, config: state.config, refreshUser, can, refreshBadges };
+  const ctx = { user: state.user, config: state.config, refreshUser, has, refreshBadges };
   const key = def.view.instanceKey ? def.view.instanceKey(route) : route.name;
   if (state.currentName === key && state.current?.update) {
     state.current.update(route);

@@ -10,7 +10,9 @@ export function mount(root, { onLoggedIn }) {
           <img src="/icons/icon.svg" alt="" width="52" height="52">
           <h1>Mängelmelder</h1>
         </div>
-        ${pending ? html`<p class="hint">Nach der Anmeldung wird Fahrzeug <strong>${pending}</strong> übernommen.</p>` : ''}
+        <a class="btn btn-primary btn-lg btn-block" href="#/melden">🔧 Mangel melden – ohne Anmeldung</a>
+        <p class="small muted center">Für Fahrer: QR-Code am Fahrzeug scannen oder hier tippen.</p>
+        <div class="veh-or"><span>Anmeldung für Werkstatt, Dispo und Verwaltung</span></div>
         <label class="field"><span>Benutzername</span>
           <input name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         </label>
@@ -25,7 +27,7 @@ export function mount(root, { onLoggedIn }) {
   const form = $('form', root);
   const err = $('.form-error', root);
   const btn = $('[type=submit]', root);
-  form.username.focus();
+  if (!window.matchMedia('(pointer: coarse)').matches) form.username.focus(); // am Handy keine Tastatur aufklappen
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

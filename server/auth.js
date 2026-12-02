@@ -2,13 +2,12 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { argon2Verify } from 'hash-wasm';
 import { HttpError } from './http.js';
+import { permsOf } from './permissions.js';
+import { PERMISSIONS } from '../public/js/constants.js';
 
 export const SESSION_COOKIE = 'mm_session';
-// Rangfolge Fahrer < Mechaniker < Werkstatt < Admin. Die Dispo steht außerhalb: Sie sieht nur
-// Dispo-Berichte und Kalender (requireAnyRole), aber keine Fahrer- oder Werkstattseiten.
-// Mechaniker melden wie Fahrer, sehen die Fahrzeugakte und bearbeiten nur ihre eigenen Aufträge.
-// Werkstattmeister (users.is_meister, Rolle Werkstatt) und Admins ordnen Meldungen zu.
-const LEVEL = { fahrer: 1, mechaniker: 2, werkstatt: 3, admin: 4 };
+// Rechte kommen aus der Rechte-Matrix (permissions.js): Jede Rolle hat eine Liste von Rechten wie „werkstatt_sehen“.
+// Prüfen mit can(user, recht) bzw. requirePerm(recht, …) – mehrere Rechte = eines davon genügt.
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Vergleichs-Hash für unbekannte Benutzernamen (gleiche Antwortzeit wie bei echtem Konto)
@@ -34,36 +33,22 @@ export const needsRehash = (hash) => typeof hash === 'string' && !hash.startsWit
 
 export const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
-export function hasRole(user, role) {
-  return Boolean(user) && (LEVEL[user.role] ?? 0) >= LEVEL[role];
+/** Hat der Benutzer das Recht? (req.user trägt seine Rechte aus der Matrix) */
+export function can(user, perm) {
+  return Boolean(user?.perms?.includes(perm));
 }
 
-/** Werkstattmeister bzw. Vertretung – oder Admin: darf Meldungen zuordnen. */
-export function isMeister(user) {
-  return Boolean(user) && (user.role === 'admin' || (user.role === 'werkstatt' && Boolean(user.is_meister)));
-}
-
-export function requireMeister(req, res, next) {
-  if (!req.user) throw new HttpError(401, 'Bitte melden Sie sich an.', 'UNAUTHENTICATED');
-  if (req.user.must_change_password) throw new HttpError(403, 'Bitte legen Sie zuerst ein neues Passwort fest.', 'PASSWORD_CHANGE_REQUIRED');
-  if (!isMeister(req.user)) throw new HttpError(403, 'Meldungen zuordnen darf nur der Werkstattmeister bzw. seine Vertretung.', 'FORBIDDEN');
-  next();
-}
-
-export function publicUser(u) {
+export function publicUser(u, db) {
+  const perms = db ? [...permsOf(db, u.role)] : [];
   return {
     id: u.id,
     username: u.username,
     display_name: u.display_name,
     role: u.role,
-    is_meister: isMeister(u),
+    perms,
+    is_meister: perms.includes('zuordnen'),
     must_change_password: Boolean(u.must_change_password),
   };
-}
-
-/** Rolle gehört zu den genannten – Admins dürfen immer. */
-export function hasAnyRole(user, roles) {
-  return Boolean(user) && (user.role === 'admin' || roles.includes(user.role));
 }
 
 export function parseCookies(header) {
@@ -110,7 +95,7 @@ export function clearSessionCookie(res, config) {
 export function sessionMiddleware(db, config) {
   const find = db.prepare(`
     SELECT s.token_hash, s.expires_at, s.last_seen_at,
-           u.id, u.username, u.display_name, u.role, u.active, u.must_change_password, u.is_meister
+           u.id, u.username, u.display_name, u.role, u.active, u.must_change_password
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?`);
   const del = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
@@ -138,38 +123,37 @@ export function sessionMiddleware(db, config) {
       touch.run(expires.toISOString(), now.toISOString(), hash);
       setSessionCookie(res, config, token, expires);
     }
-    req.user = publicUser(row);
+    req.user = publicUser(row, db);
     req.sessionHash = hash;
     next();
   };
 }
 
-/** Prüft Anmeldung und Mindestrolle (Fahrer < Werkstatt < Admin). */
-export function requireRole(role = 'fahrer') {
+function checkLogin(req) {
+  if (!req.user) throw new HttpError(401, 'Bitte melden Sie sich an.', 'UNAUTHENTICATED');
+  if (req.user.must_change_password) {
+    throw new HttpError(403, 'Bitte legen Sie zuerst ein neues Passwort fest.', 'PASSWORD_CHANGE_REQUIRED');
+  }
+}
+
+/** Anmeldung + mindestens eines der Rechte. */
+export function requirePerm(...perms) {
   return (req, res, next) => {
-    if (!req.user) throw new HttpError(401, 'Bitte melden Sie sich an.', 'UNAUTHENTICATED');
-    if (req.user.must_change_password) {
-      throw new HttpError(403, 'Bitte legen Sie zuerst ein neues Passwort fest.', 'PASSWORD_CHANGE_REQUIRED');
-    }
-    if (!hasRole(req.user, role)) {
-      throw new HttpError(403, 'Für diese Aktion fehlt Ihnen die Berechtigung.', 'FORBIDDEN');
+    checkLogin(req);
+    if (!perms.some((p) => can(req.user, p))) {
+      const label = PERMISSIONS.find((x) => x.key === perms[0])?.label;
+      throw new HttpError(403, perms.length === 1 && label
+        ? `Dafür fehlt Ihnen das Recht „${label}“. Rechte vergibt ein Admin unter Verwaltung → Rollen & Rechte.`
+        : 'Für diese Aktion fehlt Ihnen die Berechtigung.', 'FORBIDDEN');
     }
     next();
   };
 }
 
-/** Anmeldung + eine der genannten Rollen (Admin immer erlaubt), z. B. requireAnyRole('dispo', 'werkstatt'). */
-export function requireAnyRole(...roles) {
-  return (req, res, next) => {
-    if (!req.user) throw new HttpError(401, 'Bitte melden Sie sich an.', 'UNAUTHENTICATED');
-    if (req.user.must_change_password) {
-      throw new HttpError(403, 'Bitte legen Sie zuerst ein neues Passwort fest.', 'PASSWORD_CHANGE_REQUIRED');
-    }
-    if (!hasAnyRole(req.user, roles)) {
-      throw new HttpError(403, 'Für diese Aktion fehlt Ihnen die Berechtigung.', 'FORBIDDEN');
-    }
-    next();
-  };
+/** Angemeldet und Passwort gesetzt – sonst keine Bedingung. */
+export function requireUser(req, res, next) {
+  checkLogin(req);
+  next();
 }
 
 export function requireLogin(req, res, next) {

@@ -1,7 +1,7 @@
 // Fahrzeugseite (Fahrer: Status aller Mängel) und Fahrzeugakte (Werkstatt: Historie,
 // Datenblatt, Dokumente, Fehlercodes, Schaltplan, Bauteile, Handbücher).
 import { Router } from 'express';
-import { hasRole, requireRole } from '../auth.js';
+import { can, requirePerm, requireUser } from '../auth.js';
 import { HttpError, id, notFound, number, oneOf, text } from '../http.js';
 import { notify } from '../notify.js';
 import { addOrderEvent, getVehicle, likePattern, listOrders, listReports } from '../services.js';
@@ -19,9 +19,9 @@ const DAY = 24 * 3600 * 1000;
 
 export function vehicleFileRoutes({ db, config }) {
   const r = Router();
-  const anyUser = requireRole('fahrer');
+  const anyUser = requireUser;
   // Fahrzeugakte lesen: Werkstatt und Mechaniker (bearbeiten nur Werkstatt, siehe vehicle-edit.js)
-  const workshop = requireRole('mechaniker');
+  const workshop = requirePerm('akte_sehen');
 
   // Wissensmodelle werden je Abgleich einmal ermittelt
   let modelCache = { key: null, models: [] };
@@ -33,7 +33,7 @@ export function vehicleFileRoutes({ db, config }) {
 
   function loadVehicle(req) {
     const v = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(id(req.params.id, 'Fahrzeug'));
-    if (!v || (!v.active && !hasRole(req.user, 'werkstatt'))) throw notFound('Fahrzeug');
+    if (!v || (!v.active && !can(req.user, 'werkstatt_sehen'))) throw notFound('Fahrzeug');
     return v;
   }
 
@@ -58,7 +58,7 @@ export function vehicleFileRoutes({ db, config }) {
     const v = (req.query.kennzeichen === undefined ? db.prepare(`${cols} WHERE number = ?`).get(nr) : null)
       || (plateKey ? db.prepare(`${cols} WHERE REPLACE(REPLACE(UPPER(plate), ' ', ''), '-', '') = ? AND plate <> ''
           ORDER BY active DESC, id LIMIT 1`).get(plateKey) : null);
-    if (!v || (!v.active && !hasRole(req.user, 'werkstatt'))) {
+    if (!v || (!v.active && !can(req.user, 'werkstatt_sehen'))) {
       throw new HttpError(404, `Fahrzeug „${nr}“ ist nicht bekannt oder nicht aktiv.`);
     }
     res.json({ vehicle: { ...v, active: Boolean(v.active) } });
@@ -74,7 +74,7 @@ export function vehicleFileRoutes({ db, config }) {
       params: [v.id, since],
       order: `CASE WHEN r.status IN ('neu','auftrag') THEN 0 ELSE 1 END, ${RANK}, r.created_at DESC`,
     });
-    const ws = hasRole(req.user, 'werkstatt');
+    const ws = can(req.user, 'werkstatt_sehen');
     const view = reports.map((rep) => {
       const mine = rep.reporter.id === req.user.id;
       if (ws) return { ...rep, mine };
@@ -334,7 +334,7 @@ export const HELP_ISSUES = {
 
 export function kbRoutes({ db, config, logger }) {
   const r = Router();
-  r.use(requireRole('mechaniker'));
+  r.use(requirePerm('akte_sehen'));
 
   // Rubrik „Schulung“: Schulungsunterlagen nach Hersteller, unabhängig vom Fahrzeug
   r.get('/training', (req, res) => {

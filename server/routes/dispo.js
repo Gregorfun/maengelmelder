@@ -4,7 +4,7 @@
 // den sehen die Fahrer beim Scan des Fahrzeugs.
 import path from 'node:path';
 import { Router } from 'express';
-import { hasAnyRole, requireAnyRole, requireRole } from '../auth.js';
+import { can, requirePerm } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
 import { addOrderEvent, berlinDate, getVehicle, listReports, nowIso, touchOrder } from '../services.js';
 import { HEADER_FIELDS, buildDispoPdf } from '../dispo-pdf.js';
@@ -49,9 +49,9 @@ const addDays = (ymd, n) => {
 
 export default function dispoRoutes({ db, config, logger }) {
   const r = Router();
-  const anyDispo = requireAnyRole('dispo', 'werkstatt');
-  const workshop = requireRole('werkstatt');
-  const dispoOnly = requireAnyRole('dispo');
+  const anyDispo = requirePerm('dispo_sehen');
+  const workshop = requirePerm('dispo_werkstatt');
+  const dispoOnly = requirePerm('dispo_termine');
 
   /* ------------------------------------------------------------ Hilfen */
 
@@ -367,12 +367,12 @@ export default function dispoRoutes({ db, config, logger }) {
     if (!a) throw notFound('Termin');
     const row = requestRow(a.request_id);
     const action = oneOf(req.body?.action, 'Aktion', ['bestaetigen', 'ablehnen', 'zurueckziehen']);
-    const isWorkshop = hasAnyRole(req.user, ['werkstatt']);
+    const isWorkshop = can(req.user, 'dispo_werkstatt');
     const v = getVehicle(db, row.vehicle_id);
     const now = nowIso();
 
     if (action === 'zurueckziehen') {
-      if (!hasAnyRole(req.user, ['dispo']) || a.status !== 'vorschlag') throw new HttpError(403, 'Nur offene Vorschläge kann die Dispo zurückziehen.');
+      if (!can(req.user, 'dispo_termine') || a.status !== 'vorschlag') throw new HttpError(403, 'Nur offene Vorschläge kann die Dispo zurückziehen.');
       db.prepare('DELETE FROM appointments WHERE id = ?').run(a.id);
       return res.json({ request: requestJson(requestRow(row.id), { full: true }) });
     }

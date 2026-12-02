@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { Router } from 'express';
-import { requireRole } from '../auth.js';
+import { requirePerm } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, text } from '../http.js';
 import { nowIso } from '../services.js';
 import { decodeName } from '../uploads.js';
@@ -17,7 +17,7 @@ const DOC_KINDS = keysOf(KINDS);
 
 export default function vehicleEditRoutes({ db, config }) {
   const r = Router();
-  r.use(requireRole('werkstatt'));
+  r.use(requirePerm('akte_bearbeiten'));
 
   function loadVehicle(req) {
     const v = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(id(req.params.id, 'Fahrzeug'));

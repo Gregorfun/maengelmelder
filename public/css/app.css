@@ -722,3 +722,39 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .imp-prev tr.imp-gleich, .imp-prev tr.imp-aelter, .imp-prev tr.imp-doppelt { opacity: .7; }
 .imp-changes { margin: .2rem 0 0; padding-left: 1rem; }
 .imp-warn { color: var(--orange); margin-top: .2rem; }
+
+/* Rollen & Rechte */
+.rm-intro { margin-bottom: 1rem; }
+.rm-intro p { margin: .3rem 0; }
+.rm-ladder { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: .5rem 0; list-style: none; counter-reset: rm; }
+.rm-ladder li { flex: 1 1 10rem; display: grid; gap: .15rem; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); position: relative; }
+.rm-ladder li:not(:last-child)::after { content: "→"; position: absolute; right: -.75rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 700; z-index: 1; }
+.rm-wrap { max-height: none; }
+.rm-table th, .rm-table td { vertical-align: middle; }
+.rm-table thead th.rm-role { text-align: center; min-width: 6.5rem; }
+.rm-table thead th.rm-role span { display: block; }
+.rm-table .rm-group th { background: var(--bg, #f3f5f7); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-top: .8rem; }
+.rm-table .rm-perm { font-weight: 500; min-width: 18rem; position: sticky; left: 0; background: var(--surface); z-index: 1; }
+.rm-kind { display: inline-block; font-size: .7rem; font-weight: 700; padding: .05rem .4rem; border-radius: 999px; margin-right: .3rem; vertical-align: 1px; }
+.rm-kind.rm-sehen { background: var(--blue-bg); color: var(--primary); }
+.rm-kind.rm-bearbeiten { background: var(--orange-bg); color: var(--orange); }
+.rm-cell { text-align: center; }
+.rm-cell input { width: 22px; height: 22px; cursor: pointer; }
+.rm-cell input:disabled { cursor: not-allowed; opacity: .55; }
+.rm-cell.rm-custom { box-shadow: inset 0 0 0 2px var(--primary); }
+.rm-cell.rm-changed { background: rgb(255 200 0 / .28); }
+.rm-table tbody th.rm-perm { text-transform: none; letter-spacing: 0; font-size: .92rem; color: var(--text); font-weight: 500; }
+.rm-actions { margin-top: .8rem; padding: .6rem 0; gap: .5rem; }
+@media (min-width: 760px) {
+  .rm-actions { position: sticky; bottom: 0; background: var(--bg); z-index: 2; border-top: 1px solid var(--border); }
+}
+@media (max-width: 759px) {
+  .rm-ladder li:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -.85rem; transform: translateX(-50%); }
+  .rm-ladder { gap: .7rem; }
+  .rm-table .rm-perm { min-width: 13rem; font-size: .85rem; }
+}
+
+/* Melden ohne Anmeldung */
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.center { text-align: center; }
+.login-card .veh-or { margin: .4rem 0 .2rem; font-size: .8rem; }

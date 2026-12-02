@@ -140,7 +140,7 @@ before(async () => {
   db = openDb(config.dbFile);
   for (const [u, role] of [['ws', 'werkstatt'], ['dispo1', 'dispo'], ['fahrer', 'fahrer']]) {
     await createUser(db, config, { username: u, display_name: u, role, password: 'Test-Passwort-1', must_change_password: false });
-    if (role === 'werkstatt') db.prepare('UPDATE users SET is_meister = 1 WHERE username = ?').run(u);
+    if (role === 'werkstatt') db.prepare("UPDATE users SET role = 'werkstattleiter' WHERE username = ?").run(u);
   }
   server = createApp({ config, db, logger: { log() {}, error() {}, warn() {} }, aiClient: fakeAi }).listen(0);
   await new Promise((r) => server.once('listening', r));

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { hasRole, isMeister, requireRole } from '../auth.js';
+import { can, requirePerm } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
 import {
   addOrderEvent, berlinDate, getMechanic, getOrder, getOrderDetail, getOrderRow, likePattern, listOrders, nowIso,
@@ -44,8 +44,8 @@ export function addHistoryEntry(db, orderId, userId, finalReport, now = nowIso()
 export default function orderRoutes({ db, config, aiClient, logger = console }) {
   const r = Router();
   // Werkstatt sieht alle Aufträge; Mechaniker nur die eigenen (zugewiesenen)
-  r.use(requireRole('mechaniker'));
-  const workshop = requireRole('werkstatt');
+  r.use(requirePerm('auftraege_eigene', 'werkstatt_sehen'));
+  const workshop = requirePerm('werkstatt_sehen');
 
   const send = (msg) => {
     try {
@@ -58,16 +58,19 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     SELECT o.number, v.number AS vehicle_number, v.name AS vehicle_name FROM orders o JOIN vehicles v ON v.id = o.vehicle_id
     WHERE o.id = ?`).get(orderId);
 
-  const mayWork = (user, order) => hasRole(user, 'werkstatt') || order.mechanic_id === user.id;
+  // Sehen: Werkstatt alle, Mechaniker die eigenen; ändern: „alle Aufträge bearbeiten“ oder eigener Auftrag
+  const maySee = (user, order) => can(user, 'werkstatt_sehen') || order.mechanic_id === user.id;
+  const mayWork = (user, order) => can(user, 'werkstatt_bearbeiten') || (order.mechanic_id === user.id && can(user, 'auftraege_eigene'));
 
   function loadAny(req, orderId) {
     const order = getOrderRow(db, orderId);
-    if (!order || !mayWork(req.user, order)) throw notFound('Auftrag');
+    if (!order || !maySee(req.user, order)) throw notFound('Auftrag');
     return order;
   }
 
   function loadOpen(orderId, req) {
     const order = loadAny(req, orderId);
+    if (!mayWork(req.user, order)) throw new HttpError(403, 'Diesen Auftrag dürfen Sie nur ansehen.', 'FORBIDDEN');
     if (order.status === 'erledigt') throw new HttpError(409, 'Der Auftrag ist abgeschlossen und kann nicht mehr geändert werden.');
     return order;
   }
@@ -121,10 +124,11 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
 
   r.get('/:id', (req, res) => {
     const orderId = id(req.params.id, 'Auftrag');
-    loadAny(req, orderId);
+    const row = loadAny(req, orderId);
     const order = getOrderDetail(db, orderId);
-    order.can_assign = isMeister(req.user);
-    order.can_plan = hasRole(req.user, 'werkstatt');
+    order.can_assign = can(req.user, 'zuordnen');
+    order.can_plan = can(req.user, 'werkstatt_bearbeiten');
+    order.can_work = mayWork(req.user, row);
     // Reparaturhilfe zu den Fehlercodes in den Meldungen und beim Abschluss erfasste Erfahrung
     order.error_help = errorCardsForOrder(db, orderId);
     order.findings = findingsForOrder(db, orderId);
@@ -136,10 +140,10 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     const orderId = id(req.params.id, 'Auftrag');
     const order = loadOpen(orderId, req);
     const b = req.body ?? {};
-    if (b.mechanic_id !== undefined && !isMeister(req.user)) {
-      throw new HttpError(403, 'Mechaniker zuordnen darf nur der Werkstattmeister bzw. seine Vertretung.');
+    if (b.mechanic_id !== undefined && !can(req.user, 'zuordnen')) {
+      throw new HttpError(403, 'Mechaniker zuordnen darf nur der Werkstattleiter.');
     }
-    if (b.planned_date !== undefined && !hasRole(req.user, 'werkstatt')) {
+    if (b.planned_date !== undefined && !can(req.user, 'werkstatt_bearbeiten')) {
       throw new HttpError(403, 'Den Termin legt die Werkstatt fest.');
     }
     let assigned = null;
@@ -241,7 +245,7 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     loadOpen(orderId, req);
     const b = req.body ?? {};
     // Mechaniker buchen nur für sich selbst
-    const mechanic = hasRole(req.user, 'werkstatt')
+    const mechanic = can(req.user, 'werkstatt_bearbeiten')
       ? getMechanic(db, number(b.mechanic_id, 'Mechaniker', { required: true, integer: true }))
       : { id: req.user.id, display_name: req.user.display_name };
     const hours = number(b.hours, 'Stunden', { required: true, min: 0.05, max: 24 });
