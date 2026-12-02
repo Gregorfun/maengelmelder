@@ -32,7 +32,7 @@ const intervalText = (i) => [i.interval_months ? `${i.interval_months} Mon.` : '
   .filter(Boolean).join(' / ') || '–';
 
 /** Tabelle der Prüffristen. */
-export function inspectionTable(list, { showVehicle = true, canEdit = false } = {}) {
+export function inspectionTable(list, { showVehicle = true, canEdit = false, canFinishEarly = false } = {}) {
   return html`<div class="table-wrap"><table class="data responsive insp-table">
     <thead><tr><th>Status</th>${showVehicle ? html`<th>Fahrzeug</th>` : ''}<th>Prüfung</th><th>Fällig</th><th>Letzte Prüfung</th><th>Intervall</th><th></th></tr></thead>
     <tbody>${list.map((i) => html`<tr class="insp-${i.status}">
@@ -44,8 +44,9 @@ export function inspectionTable(list, { showVehicle = true, canEdit = false } = 
       <td data-label="Letzte Prüfung">${i.last_date ? fmtYmd(i.last_date) : '–'}${i.last_hours != null ? html` <span class="small muted">${fmtNum(i.last_hours)} Bh</span>` : ''}</td>
       <td data-label="Intervall">${intervalText(i)}</td>
       <td><div class="row nowrap">
-        ${canEdit ? html`<button class="btn btn-sm btn-primary" data-insp="done" data-id="${i.id}">✔ Erledigt …</button>
-          <button class="btn btn-sm" data-insp="edit" data-id="${i.id}">Bearbeiten</button>` : ''}
+        ${canEdit && (i.status !== 'ok' || canFinishEarly) ? html`<button class="btn btn-sm ${i.status === 'ok' ? '' : 'btn-primary'}" data-insp="done" data-id="${i.id}"
+          ${i.status === 'ok' ? html`title="Noch nicht fällig – vorzeitig erledigen"` : ''}>✔ Erledigt …</button>` : ''}
+        ${canEdit ? html`<button class="btn btn-sm" data-insp="edit" data-id="${i.id}">Bearbeiten</button>` : ''}
         ${i.log_count ? html`<button class="btn btn-sm" data-insp="log" data-id="${i.id}">Nachweise (${i.log_count})</button>` : ''}
         ${canEdit ? html`<button class="btn btn-sm btn-ghost" data-insp="del" data-id="${i.id}" aria-label="Löschen">🗑</button>` : ''}
       </div></td></tr>`)}</tbody></table></div>`;
@@ -160,43 +161,92 @@ function wireKindPreset(entry) {
   });
 }
 
+/** Vorschlag für die neue Fälligkeit: Prüfdatum + Intervall (Monatsende wird gekappt). */
+function suggestDate(doneYmd, months) {
+  if (!doneYmd || !months) return '';
+  const [y, m, d] = doneYmd.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + Number(months), 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last));
+  return t.toISOString().slice(0, 10);
+}
+
 export async function doneDialog(entry) {
   let defect = false;
-  const r = await formDialog({
+  const byHours = entry.due_hours != null || Boolean(entry.interval_hours);
+  const byDate = Boolean(entry.due_date || entry.interval_months) || !byHours;
+  const early = entry.status === 'ok';
+  const dlgPromise = formDialog({
     title: `Prüfung erledigt – ${entry.vehicle.number} · ${entry.label}`,
     okLabel: 'Erledigt speichern',
-    content: html`<div class="grid-2">
-        <label class="field"><span>Geprüft am</span><input type="date" name="done_date" value="${todayYmd()}" max="${todayYmd()}" required></label>
-        <label class="field"><span>Betriebsstunden${entry.interval_hours ? ' (Pflicht)' : ''}</span>
-          <input name="hours" inputmode="decimal" value="${entry.current_hours?.hours ?? ''}" ${entry.interval_hours ? 'required' : ''}></label>
+    content: html`${early ? html`<p class="notice">Diese Prüfung ist noch nicht fällig${entry.due_date ? ` (fällig ${fmtYmd(entry.due_date)})` : ''} – sie wird vorzeitig als erledigt gebucht.</p>` : ''}
+      <div class="grid-2">
+        <label class="field"><span>Geprüft am</span><input type="date" name="done_date" value="${todayYmd()}" max="${todayYmd()}" required data-done-date></label>
+        <label class="field"><span>Betriebsstunden${byHours ? ' (Pflicht)' : ''}</span>
+          <input name="hours" inputmode="decimal" value="${entry.current_hours?.hours ?? ''}" ${byHours ? 'required' : ''} data-done-hours></label>
       </div>
       <fieldset class="field"><legend>Ergebnis</legend>
         <label class="check"><input type="radio" name="result" value="ok" checked> Ohne Mängel</label>
         <label class="check"><input type="radio" name="result" value="maengel"> Mit Mängeln (bitte zusätzlich als Mangel melden)</label>
       </fieldset>
       <div class="grid-2">
-        <label class="field"><span>Nächste Fälligkeit</span><input type="date" name="next_due_date"></label>
-        <label class="field"><span>… bzw. bei Betriebsstunden</span><input name="next_due_hours" inputmode="decimal"></label>
+        ${byDate ? html`<label class="field"><span>Neues Prüfdatum (nächste Fälligkeit) – Pflicht</span>
+          <input type="date" name="next_due_date" required data-next-date>
+          <button type="button" class="btn btn-sm btn-ghost" data-suggest-date hidden></button></label>` : ''}
+        ${byHours ? html`<label class="field"><span>Nächste Fälligkeit bei Betriebsstunden – Pflicht</span>
+          <input name="next_due_hours" inputmode="decimal" required data-next-hours>
+          <button type="button" class="btn btn-sm btn-ghost" data-suggest-hours hidden></button></label>` : ''}
       </div>
-      <p class="small muted">Leer lassen = wird aus dem Intervall berechnet${entry.interval_months ? ` (${entry.interval_months} Monate` : ''}${entry.interval_months && entry.interval_hours ? ', ' : entry.interval_hours ? ' (' : ''}${entry.interval_hours ? `${fmtNum(entry.interval_hours)} Bh` : ''}${entry.interval_months || entry.interval_hours ? ')' : ''}.
-        Den Prüfbericht als PDF unter Fahrzeugakte → Dokumente ablegen (Art „Prüfbericht“).</p>
+      <p class="small muted">Das neue Prüfdatum steht auf dem Prüfbericht bzw. der Plakette. Den Prüfbericht als PDF unter Fahrzeugakte → Dokumente ablegen (Art „Prüfbericht“).</p>
       <label class="field"><span>Bemerkung</span><textarea name="note" rows="2" maxlength="2000" placeholder="z. B. Prüfer, Plakette, festgestellte Mängel"></textarea></label>`,
     onSubmit: (fd) => {
       defect = fd.get('result') === 'maengel';
       return api(`/inspections/${entry.id}/done`, {
-      method: 'POST',
-      body: {
-        done_date: fd.get('done_date'), hours: dec(fd, 'hours'), result: fd.get('result'), note: fd.get('note'),
-        next_due_date: fd.get('next_due_date') || undefined, next_due_hours: dec(fd, 'next_due_hours') ?? undefined,
-      },
+        method: 'POST',
+        body: {
+          done_date: fd.get('done_date'), hours: dec(fd, 'hours'), result: fd.get('result'), note: fd.get('note'),
+          next_due_date: fd.get('next_due_date') || undefined, next_due_hours: dec(fd, 'next_due_hours') ?? undefined,
+        },
       });
     },
   });
+  wireSuggestions(entry);
+  const r = await dlgPromise;
   if (r) {
     toast(`${entry.label} als erledigt gespeichert.`, 'ok');
     if (defect) toast('Festgestellte Mängel bitte zusätzlich über „+ Mangel melden“ erfassen.', 'info', 6000);
   }
   return r;
+}
+
+/** Vorschlag aus dem Intervall als Knopf zum Übernehmen – eingetragen wird nur bewusst. */
+function wireSuggestions(entry) {
+  const dlg = document.querySelector('dialog.dlg:last-of-type');
+  if (!dlg) return;
+  const done = dlg.querySelector('[data-done-date]');
+  const hours = dlg.querySelector('[data-done-hours]');
+  const bDate = dlg.querySelector('[data-suggest-date]');
+  const bHours = dlg.querySelector('[data-suggest-hours]');
+  const update = () => {
+    if (bDate) {
+      const s = suggestDate(done.value, entry.interval_months);
+      bDate.hidden = !s;
+      bDate.dataset.value = s;
+      bDate.textContent = s ? `Vorschlag ${fmtYmd(s)} übernehmen (${entry.interval_months} Monate)` : '';
+    }
+    if (bHours) {
+      const h = Number(String(hours.value).replace(/\s/g, '').replace(',', '.'));
+      const s = entry.interval_hours && hours.value !== '' && Number.isFinite(h) ? Math.round((h + Number(entry.interval_hours)) * 10) / 10 : null;
+      bHours.hidden = s === null;
+      bHours.dataset.value = s ?? '';
+      bHours.textContent = s !== null ? `Vorschlag ${fmtNum(s)} Bh übernehmen` : '';
+    }
+  };
+  done.addEventListener('input', update);
+  hours?.addEventListener('input', update);
+  bDate?.addEventListener('click', () => { dlg.querySelector('[data-next-date]').value = bDate.dataset.value; });
+  bHours?.addEventListener('click', () => { dlg.querySelector('[data-next-hours]').value = String(bHours.dataset.value).replace('.', ','); });
+  update();
 }
 
 export async function logDialog(entry) {

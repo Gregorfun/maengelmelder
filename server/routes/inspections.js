@@ -1,11 +1,15 @@
 // Prüffristen (UVV, Sachverständiger, HU, SP, Tacho, Wartung nach Betriebsstunden).
 // Lesen: Mechaniker, Werkstatt, Dispo, Admin. Anlegen, ändern, erledigen: Werkstatt und Admin.
 import { Router } from 'express';
-import { hasRole, requireRole } from '../auth.js';
+import multer from 'multer';
+import { hasRole, isMeister, requireRole } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
 import { INSPECTION_KINDS, find, keysOf } from '../../public/js/constants.js';
 import { addMonths, countInspections, getInspection, listInspections } from '../inspections.js';
 import { berlinDate, nowIso } from '../services.js';
+import { applyImport, buildItems, detectLayout, listImports, templateCsv, undoImport, vehicleIndex } from '../inspection-import.js';
+import { readTable } from '../xlsx.js';
+import { decodeName } from '../uploads.js';
 
 const KIND_KEYS = keysOf(INSPECTION_KINDS);
 
@@ -57,7 +61,45 @@ export default function inspectionRoutes({ db }) {
     if (status) list = list.filter((i) => (status === 'faellig' ? ['ueberfaellig', 'bald'].includes(i.status) : i.status === status));
     if (kind) list = list.filter((i) => i.kind === kind);
     if (type) list = list.filter((i) => i.vehicle.type === type);
-    res.json({ inspections: list, today: berlinDate(), can_edit: hasRole(req.user, 'werkstatt') });
+    res.json({ inspections: list, today: berlinDate(), can_edit: hasRole(req.user, 'werkstatt'), can_finish_early: isMeister(req.user) });
+  });
+
+  /* ---------- Excel-Import (Werkstatt und Admin) */
+  const tableUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5 } });
+
+  r.get('/import/vorlage.csv', writer, (req, res) => {
+    res.setHeader('Content-Disposition', 'attachment; filename="Vorlage-Prueffristen.csv"');
+    res.type('text/csv; charset=utf-8').send(templateCsv(db));
+  });
+
+  /** Datei einlesen: Blätter mit Zellen und vorgeschlagener Spaltenzuordnung. Gespeichert wird nichts. */
+  r.post('/import/read', writer, tableUpload.single('file'), (req, res) => {
+    if (!req.file?.size) throw new HttpError(400, 'Bitte eine Excel- oder CSV-Datei auswählen.');
+    const fileName = decodeName(req.file.originalname);
+    const sheets = readTable(req.file.buffer, fileName);
+    const vidx = vehicleIndex(db);
+    const today = berlinDate();
+    res.json({
+      file_name: fileName,
+      sheets: sheets.map((s) => ({ name: s.name, rows: s.rows, suggestion: detectLayout(s.rows, s.name, vidx, today) })),
+    });
+  });
+
+  r.post('/import/preview', writer, (req, res) => {
+    res.json(buildItems(db, req.body));
+  });
+
+  r.post('/import/apply', writer, (req, res) => {
+    const b = req.body ?? {};
+    res.json({ result: applyImport(db, b, req.user, { fileName: text(b.file_name, 'Dateiname', { max: 200 }), sheet: text(b.sheet, 'Blatt', { max: 100 }) }) });
+  });
+
+  r.get('/imports', writer, (req, res) => {
+    res.json({ imports: listImports(db) });
+  });
+
+  r.post('/imports/:id/undo', writer, (req, res) => {
+    res.json({ result: undoImport(db, id(req.params.id, 'Import'), req.user) });
   });
 
   r.get('/counts', requireReader, (req, res) => {
@@ -68,7 +110,8 @@ export default function inspectionRoutes({ db }) {
     const vid = id(req.params.vid, 'Fahrzeug');
     const vehicle = db.prepare('SELECT id, number, name, type FROM vehicles WHERE id = ?').get(vid);
     if (!vehicle) throw notFound('Fahrzeug');
-    res.json({ vehicle, inspections: listInspections(db, { vehicleId: vid }), today: berlinDate(), can_edit: hasRole(req.user, 'werkstatt') });
+    res.json({ vehicle, inspections: listInspections(db, { vehicleId: vid }), today: berlinDate(), can_edit: hasRole(req.user, 'werkstatt'),
+      can_finish_early: isMeister(req.user) });
   });
 
   r.get('/:id/log', requireReader, (req, res) => {
@@ -111,22 +154,33 @@ export default function inspectionRoutes({ db }) {
     res.json({ ok: true });
   });
 
-  /** Prüfung erledigt: Nachweis speichern, nächste Fälligkeit aus Intervall (oder von Hand). */
+  /**
+   * Prüfung erledigt: Nachweis speichern, neue Fälligkeit muss eingetragen werden (Vorschlag aus dem Intervall macht die Oberfläche).
+   * Noch nicht fällige Prüfungen (Ampel grün) dürfen nur Werkstattleiter (Werkstattmeister/Vertretung) und Admins vorzeitig erledigen.
+   */
   r.post('/:id/done', writer, (req, res) => {
     const row = load(req);
+    const current = getInspection(db, row.id);
+    if (current.status === 'ok' && !isMeister(req.user)) {
+      throw new HttpError(403, 'Diese Prüfung ist noch nicht fällig. Vorzeitig als erledigt buchen dürfen nur der Werkstattleiter (Werkstattmeister bzw. Vertretung) und Admins.', 'FORBIDDEN');
+    }
     const b = req.body ?? {};
     const doneDate = isoDate(b.done_date, 'Prüfdatum', { required: true });
     if (doneDate > berlinDate()) throw new HttpError(400, 'Das Prüfdatum liegt in der Zukunft.');
     const hours = number(b.hours, 'Betriebsstunden', { min: 0, max: 999_999 });
     const result = oneOf(b.result || 'ok', 'Ergebnis', ['ok', 'maengel']);
     const note = text(b.note, 'Bemerkung', { max: 2000 });
-    let nextDate = b.next_due_date !== undefined && b.next_due_date !== '' ? isoDate(b.next_due_date, 'Nächste Fälligkeit') : null;
-    if (!nextDate && row.interval_months) nextDate = addMonths(doneDate, row.interval_months);
-    let nextHours = b.next_due_hours !== undefined && b.next_due_hours !== '' ? number(b.next_due_hours, 'Nächste Fälligkeit (Bh)', { min: 0, max: 999_999 }) : null;
-    if (nextHours == null && row.interval_hours && hours != null) nextHours = hours + row.interval_hours;
-    if (row.interval_hours && hours == null && nextHours == null) {
-      throw new HttpError(400, 'Bitte den Betriebsstundenstand angeben – daraus ergibt sich die nächste Fälligkeit.');
+    const nextDate = isoDate(b.next_due_date, 'Neues Prüfdatum');
+    const nextHours = number(b.next_due_hours, 'Nächste Fälligkeit (Bh)', { min: 0, max: 999_999 });
+    const byHours = row.due_hours != null || Boolean(row.interval_hours);
+    const byDate = Boolean(row.due_date || row.interval_months) || !byHours;
+    if (byHours && hours == null) {
+      throw new HttpError(400, 'Bitte den Betriebsstundenstand angeben.');
     }
+    if (byDate && !nextDate) throw new HttpError(400, 'Bitte das neue Prüfdatum (nächste Fälligkeit) eintragen.');
+    if (byHours && nextHours == null) throw new HttpError(400, 'Bitte die nächste Fälligkeit in Betriebsstunden eintragen.');
+    if (nextDate && nextDate <= doneDate) throw new HttpError(400, 'Das neue Prüfdatum muss nach dem Tag der Prüfung liegen.');
+    if (nextHours != null && hours != null && nextHours <= hours) throw new HttpError(400, 'Die nächste Fälligkeit (Bh) muss über dem aktuellen Stand liegen.');
     const now = nowIso();
     db.transaction(() => {
       db.prepare(`INSERT INTO inspection_log (inspection_id, done_date, hours, result, note, created_by, created_at)

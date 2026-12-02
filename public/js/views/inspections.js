@@ -4,7 +4,8 @@ import { api } from '../api.js';
 import { INSPECTION_KINDS, VEHICLE_TYPES } from '../constants.js';
 import { confirmDialog } from '../dialog.js';
 import { handleInspectionClick, inspectionDialog, inspectionTable } from '../inspections-ui.js';
-import { $, html, setHtml } from '../util.js';
+import { importDialog, importsDialog } from '../inspection-import-ui.js';
+import { $, html, setHtml, toast } from '../util.js';
 
 export const instanceKey = () => 'pruefungen';
 
@@ -21,11 +22,14 @@ export async function mount(root, route) {
   const f = { status: route.params.get('status') || '', kind: '', type: '', q: '' };
   let all = [];
   let canEdit = false;
+  let canFinishEarly = false;
   let shown = [];
 
   setHtml(root, html`<section class="page wide">
     <div class="page-head"><h1>Prüffristen</h1>
-      <div class="row"><button class="btn btn-primary" data-action="new" hidden>+ Prüffrist</button></div></div>
+      <div class="row"><button class="btn" data-action="imports" hidden>Letzte Importe</button>
+        <button class="btn" data-action="import" hidden>⇪ Excel importieren</button>
+        <button class="btn btn-primary" data-action="new" hidden>+ Prüffrist</button></div></div>
     <div id="insp-tiles" class="insp-tiles"></div>
     <form class="toolbar insp-filter" data-form="filter" role="search">
       <select name="status" aria-label="Status">${FILTERS.map((x) => html`<option value="${x.key}" ${x.key === f.status ? 'selected' : ''}>${x.label}</option>`)}</select>
@@ -54,10 +58,10 @@ export async function mount(root, route) {
     tiles();
     if (!all.length) {
       setHtml(body, html`<div class="card empty"><p>Noch keine Prüffristen erfasst.</p>
-        ${canEdit ? html`<p class="small muted">Mit „+ Prüffrist“ anlegen – oder in der Fahrzeugakte im Reiter „Prüffristen“. Am schnellsten mit dem Datum der Prüfplakette bzw. aus dem Prüfbuch.</p>` : ''}</div>`);
+        ${canEdit ? html`<p class="small muted">Vorhandene Excel-Liste mit „⇪ Excel importieren“ übernehmen – oder einzeln mit „+ Prüffrist“ bzw. in der Fahrzeugakte im Reiter „Prüffristen“ anlegen.</p>` : ''}</div>`);
       return;
     }
-    setHtml(body, shown.length ? inspectionTable(shown, { canEdit })
+    setHtml(body, shown.length ? inspectionTable(shown, { canEdit, canFinishEarly })
       : html`<div class="card empty"><p>Keine Prüffristen zu diesem Filter.</p></div>`);
   }
 
@@ -65,7 +69,8 @@ export async function mount(root, route) {
     const data = await api('/inspections');
     all = data.inspections;
     canEdit = data.can_edit;
-    $('[data-action=new]', root).hidden = !canEdit;
+    canFinishEarly = data.can_finish_early;
+    for (const a of ['new', 'import', 'imports']) $(`[data-action=${a}]`, root).hidden = !canEdit;
     render();
   }
 
@@ -77,6 +82,18 @@ export async function mount(root, route) {
       f.status = f.status === el.dataset.key ? '' : el.dataset.key;
       $('select[name=status]', root).value = f.status;
       render();
+    } else if (el.dataset.action === 'import') {
+      try {
+        if (await importDialog()) await load();
+      } catch (ex) {
+        toast(ex.message, 'error', 5000);
+      }
+    } else if (el.dataset.action === 'imports') {
+      try {
+        if (await importsDialog()) await load();
+      } catch (ex) {
+        toast(ex.message, 'error', 5000);
+      }
     } else if (el.dataset.action === 'new') {
       const { vehicles } = await api('/vehicles');
       if (await inspectionDialog({ vehicles: vehicles.filter((v) => v.active) })) await load();

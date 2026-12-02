@@ -140,28 +140,52 @@ describe('Erinnerungen', () => {
 });
 
 describe('Erledigt melden', () => {
-  test('HU erledigt: Nachweis, neue Fälligkeit aus Intervall, Erinnerung zurückgesetzt', async () => {
-    const r = await req('w1', 'POST', `/api/inspections/${huId}/done`, { done_date: ymd(0), result: 'ok', note: 'Plakette 12/27' });
+  test('Neues Prüfdatum ist Pflicht und muss nach der Prüfung liegen', async () => {
+    const no = await req('w2', 'POST', `/api/inspections/${huId}/done`, { done_date: ymd(0), result: 'ok' });
+    assert.equal(no.status, 400);
+    assert.match(no.data.error, /neue Prüfdatum/);
+    const past = await req('w2', 'POST', `/api/inspections/${huId}/done`, { done_date: ymd(0), next_due_date: ymd(0) });
+    assert.equal(past.status, 400);
+    assert.match(past.data.error, /nach dem Tag der Prüfung/);
+  });
+  test('HU (überfällig) erledigt – darf jeder aus der Werkstatt: Nachweis, eingetragene Fälligkeit, Erinnerung zurückgesetzt', async () => {
+    const next = addMonths(ymd(0), 13);
+    const r = await req('w2', 'POST', `/api/inspections/${huId}/done`, { done_date: ymd(0), result: 'ok', note: 'Plakette 12/27', next_due_date: next });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.equal(r.data.inspection.last_date, ymd(0));
-    assert.equal(r.data.inspection.due_date, addMonths(ymd(0), 12));
+    assert.equal(r.data.inspection.due_date, next, 'eingetragenes Datum gilt, nicht das Intervall');
     assert.equal(r.data.inspection.status, 'ok');
     assert.equal(db.prepare('SELECT notified_stage FROM inspections WHERE id = ?').get(huId).notified_stage, 0);
     const log = await req('d1', 'GET', `/api/inspections/${huId}/log`);
     assert.equal(log.data.log.length, 1);
     assert.equal(log.data.log[0].note, 'Plakette 12/27');
   });
-  test('Wartung braucht den Betriebsstundenstand; neue Fälligkeit = Stand + Intervall', async () => {
+  test('Noch nicht fällig: vorzeitig erledigen nur Werkstattleiter (Meister) und Admin', async () => {
+    const list = await req('w2', 'GET', '/api/inspections');
+    assert.equal(list.data.can_finish_early, false);
+    assert.equal((await req('w1', 'GET', '/api/inspections')).data.can_finish_early, true);
+    assert.equal((await req('a1', 'GET', `/api/inspections/vehicle/${lkw}`)).data.can_finish_early, true);
+    const body = { done_date: ymd(0), next_due_date: addMonths(ymd(0), 12) };
+    const w2 = await req('w2', 'POST', `/api/inspections/${huId}/done`, body); // HU ist jetzt grün
+    assert.equal(w2.status, 403);
+    assert.match(w2.data.error, /noch nicht fällig/);
+    assert.equal((await req('w1', 'POST', `/api/inspections/${huId}/done`, body)).status, 200);
+    assert.equal((await req('a1', 'POST', `/api/inspections/${huId}/done`, body)).status, 200);
+  });
+  test('Wartung braucht Betriebsstundenstand und nächste Fälligkeit in Bh', async () => {
     const no = await req('w1', 'POST', `/api/inspections/${wartungId}/done`, { done_date: ymd(0) });
     assert.equal(no.status, 400);
-    const r = await req('w1', 'POST', `/api/inspections/${wartungId}/done`, { done_date: ymd(0), hours: '5010,5', result: 'maengel' });
+    const noNext = await req('w1', 'POST', `/api/inspections/${wartungId}/done`, { done_date: ymd(0), hours: '5010,5' });
+    assert.equal(noNext.status, 400);
+    assert.match(noNext.data.error, /Betriebsstunden eintragen/);
+    const r = await req('w1', 'POST', `/api/inspections/${wartungId}/done`, { done_date: ymd(0), hours: '5010,5', result: 'maengel', next_due_hours: '5510,5' });
     assert.equal(r.status, 200);
     assert.equal(r.data.inspection.due_hours, 5510.5);
     assert.equal(r.data.inspection.current_hours.hours, 5010.5); // Stand aus dem Nachweis
     assert.equal(r.data.inspection.status, 'ok');
   });
   test('Prüfdatum in der Zukunft wird abgelehnt', async () => {
-    const r = await req('w1', 'POST', `/api/inspections/${uvvId}/done`, { done_date: ymd(5) });
+    const r = await req('w1', 'POST', `/api/inspections/${uvvId}/done`, { done_date: ymd(5), next_due_date: ymd(400) });
     assert.equal(r.status, 400);
   });
   test('Bearbeiten der Fälligkeit setzt die Erinnerung zurück', async () => {

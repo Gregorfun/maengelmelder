@@ -1,6 +1,6 @@
 # Offene Punkte
 
-Stand: 01.12.2026
+Stand: 02.12.2026
 
 - [ ] **KI-Reparaturvorschlag einschalten:** Anthropic-API-Schlüssel anlegen (https://platform.claude.com, mit Guthaben oder Ausgabenlimit).
       Dann `ANTHROPIC_API_KEY=sk-ant-…` in `.env` eintragen und `sudo werkstatt-ctl app-restart` ausführen. Danach den Vorschlag an einem Auftrag testen.
@@ -11,8 +11,11 @@ Stand: 01.12.2026
 - [ ] **Mechaniker anlegen:** Für jeden Mechaniker ein Konto mit der Rolle „Mechaniker“ anlegen.
 - [ ] **Telegram für weitere Benutzer:** Jede Person schreibt dem Bot @kran_support_bot einmal /start.
       Danach unter Verwaltung → Benutzer → „Chats abrufen“ den Chat verknüpfen.
-- [ ] **Prüffristen eintragen:** Unter „Prüffristen“ → „+ Prüffrist“ bzw. in der Fahrzeugakte je Fahrzeug UVV, Sachverständigenprüfung,
-      HU, SP und Tacho mit dem Datum der Plakette bzw. aus dem Prüfbuch erfassen. Intervalle der Vorlagen bei Bedarf anpassen.
+- [ ] **Prüffristen eintragen:** Vorhandene Excel-Listen unter „Prüffristen“ → „⇪ Excel importieren“ hochladen (Vorschau, dann übernehmen;
+      rückgängig über „Letzte Importe“). Einzelne Fristen über „+ Prüffrist“ bzw. in der Fahrzeugakte. Intervalle der Vorlagen bei Bedarf anpassen.
+- [ ] **Prüftermine Krefeld – Rest:** 129 Fristen sind importiert (02.12.2026). Fünf Fahrzeuge der Liste fehlen in der App und wurden übersprungen:
+      553 (Faymonville-Auflieger, SO-FB 1553), 1435 und 1436 (B.-Hänger), 99999 (Bühne Betrieb), 533 (PKW-Anhänger). Fahrzeuge anlegen, dann die Liste erneut importieren.
+      Prüfen: Intervall „UVV durch Sachverständigen“ – App-Vorlage 48 Monate, Excel-Einstellung 12 Monate.
 - [ ] **Test-Meldungen ablehnen:** Die übernommenen Test-Meldungen am Fahrzeug MUSTER im Werkstatt-Eingang ablehnen.
 
 ## Später (geparkt)
@@ -24,6 +27,7 @@ Stand: 01.12.2026
       3. Eigene Krane scannen (LiDAR mit iPhone/iPad Pro oder Photogrammetrie) und BMK-Punkte mit einem Editor setzen.
 
 ## Erledigt
+- [x] Excel-/CSV-Import der Prüffristen für Werkstatt und Admin, mit Vorschau und Rückgängig (02.12.2026)
 - [x] Prüffristen mit Ampel, Nachweisen und Erinnerung (02.12.2026)
 - [x] Konten zusammengeführt: admin → c.dams, adming → g.machuletz (Anmeldung mit neuem Benutzernamen, bisheriges Melder-Passwort)
 - [x] kran-support.de zeigt den Mängelmelder, Systemdienst `maengelmelder.service`, BASE_URL gesetzt (Root)
