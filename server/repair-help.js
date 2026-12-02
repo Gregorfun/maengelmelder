@@ -8,6 +8,7 @@ import { HttpError, oneOf, text } from './http.js';
 import {
   bmkRefs, codesInText, componentName, documentsForVehicle, kbModels, measuringPoint, modelsForVehicle,
 } from './legacy.js';
+import { partKind, partPage, traceSignal } from './schematic.js';
 
 /* ------------------------------------------------------------------ Text zerlegen */
 
@@ -427,6 +428,36 @@ export function helpFor(error) {
   };
 }
 
+/* ------------------------------------------------------------ Schaltplan → Prüfschritte */
+
+// Fehlerarten, bei denen Leitung, Zwischenstecker und Bauteil die üblichen Verdächtigen sind
+const WIRING_TYPES = new Set(['kurzschluss_masse', 'kurzschluss_plus', 'unterbrechung', 'signal', 'strom', 'versorgung', 'temperatur', 'druck']);
+
+/** Konkrete Schritte aus dem Leitungsweg im Schaltplan (Stecker und Bauteil mit Kennzeichen). */
+export function schematicSteps(trace, point, types) {
+  if (!trace || trace.bus || !point) return [];
+  if (types.length && !types.some((t) => WIRING_TYPES.has(t.key))) return [];
+  const steps = [];
+  const start = `${point.component}.${point.connector} Pin ${point.pin}`;
+  // Bauteil nur nennen, wenn der Weg eindeutig ist (ein bis zwei Kandidaten)
+  const top = trace.parts[0];
+  // Bauteile vom Leitungsende (nur Nähe im Plan) nur, wenn auch der Signaltext dazu passt
+  // Steuergeräte/Baugruppen (A…) hängen oft nur über gemeinsame Leitungen dran: nur bei klarem Text
+  const part = top && (top.via === 'pin' || top.match > 0) && (!top.bmk.startsWith('A') || top.match >= 2)
+    && (top.match > (trace.parts[1]?.match ?? 0) || trace.parts.length <= 2) ? top : null;
+  const way = [start, ...trace.plugs.slice(0, 3).map((p) => `${p.plug} Pin ${p.pin}`), ...(part ? [part.bmk] : [])];
+  if (way.length > 1) {
+    steps.push(`Leitung durchmessen (Zündung aus, Stecker abgezogen): ${way.join(' → ')}`);
+  }
+  for (const p of trace.plugs.slice(0, 2)) {
+    steps.push(`Zwischenstecker ${p.plug}${p.sheet_key ? ` (Blatt ${p.sheet_key})` : ''} öffnen: Pin ${p.pin} auf Korrosion, Feuchtigkeit und festen Sitz prüfen`);
+  }
+  if (part) {
+    steps.push(`${part.via === 'pin' ? 'Bauteil' : 'Vermutliches Bauteil'} ${part.bmk}${part.name ? ` (${part.name})` : ''} prüfen bzw. probeweise tauschen`);
+  }
+  return steps;
+}
+
 /* ------------------------------------------------------------ Datenbank: Karten */
 
 const inList = (list) => list.map(() => '?').join(',') || "''";
@@ -540,8 +571,40 @@ export function lsbComponents(db, model, participant) {
   return out;
 }
 
+/** Name und Bereich eines Bauteils aus der BMK-Liste (deutsche Zeile bevorzugt). */
+function bmkInfo(db, model, bmk) {
+  const c = db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND bmk IN (?, ?) AND (area IS NULL OR area != 'ADR')
+    ORDER BY area IS NULL, id LIMIT 1`).get(model, bmk, `${bmk}*`);
+  return c ? { name: shortName(lsbPartName(c)), area: c.area, in_bmk: true } : { name: null, area: null, in_bmk: false };
+}
+
+const norm = (t) => String(t || '').toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
+
+/**
+ * Bauteile nach Übereinstimmung mit dem Signaltext ordnen: „STRASSENGANG VERTEILERGETRIEBE“
+ * passt zu „Y64 3/2-Wegeventil, Verteilergetriebe Straßengang“ besser als zu Y65.
+ * match = Anzahl gemeinsamer Wörter (ab 5 Buchstaben).
+ */
+export function rankParts(parts, text) {
+  const words = [...new Set(norm(text).split(/[^a-z0-9]+/).filter((w) => w.length >= 5))];
+  const scored = parts.map((p, i) => {
+    const name = norm(p.name);
+    const tokens = new Set(name.split(/[^a-z0-9]+/));
+    // Wortteil zählt (Querdifferentialsperre), ganzes Wort etwas mehr (Pumpe ≠ Pumpenstrom)
+    return { ...p, match: words.filter((w) => name.includes(w)).length + 0.5 * words.filter((w) => tokens.has(w)).length, i };
+  });
+  return scored.sort((a, b) => b.match - a.match || a.i - b.i).map(({ i, ...p }) => p);
+}
+
+/** BMK-Beschreibungen sind manchmal mit Nachbarspalten verklebt: auf den Anfang kürzen. */
+function shortName(name) {
+  let n = String(name || '').replace(/\s*(liebherr Customer Service|Produced by:).*$/i, '').replace(/\s*•.*$/, '').trim();
+  if (n.length > 70) n = `${n.slice(0, 70).replace(/[\s,;(]+\S*$/, '')} …`;
+  return n;
+}
+
 /** Bauteile, Messpunkt und Schaltplan-Blatt zu einem Herstellereintrag (wie in der Fahrzeugakte). */
-export function errorDetails(db, e, schematic = null) {
+export function errorDetails(db, e, schematic = null, { withTrace = true } = {}) {
   const point = measuringPoint(e.long_text);
   const participant = lsbParticipant(e.short_text);
   const lsb = participant
@@ -562,16 +625,27 @@ export function errorDetails(db, e, schematic = null) {
   const components = cond.length
     ? db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND (${cond.join(' OR ')}) ORDER BY bmk LIMIT 8`).all(...params)
     : [];
+  // Leitungsweg im Schaltplan des Modells (darauf beziehen sich Blatt und Feld im Fehlertext)
+  const trace = point && withTrace ? traceSignal(db, e.crane_model, point) : null;
+  if (trace) trace.parts = rankParts(trace.parts.map((p) => ({ ...p, ...bmkInfo(db, e.crane_model, p.bmk), kind: partKind(p.bmk) })),
+    `${trace.label || ''} ${e.short_text || ''}`);
+  if (lsb && withTrace) {
+    for (const c of lsb.components) c.page = partPage(db, e.crane_model, c.bmk);
+  }
+  // Knopf „Schaltplan“: im fahrzeugeigenen Plan die Seite, auf der der Pin wirklich steht
+  // (Blattnummern weichen dort ab), sonst das Blatt aus dem Fehlertext im Modell-Plan
+  const own = schematic && schematic.model === e.crane_model && schematic.document !== 'schaltplan' ? schematic.document : null;
   let diagram = null;
-  if (point?.sheet_key) {
-    const doc = schematic && schematic.model === e.crane_model ? schematic.document : 'schaltplan';
+  if (own && point && withTrace) diagram = traceSignal(db, e.crane_model, { ...point, sheet_key: null, field: null }, own)?.page_id ?? null;
+  if (!diagram && !own && trace?.page_id) diagram = trace.page_id;
+  if (!diagram && point?.sheet_key) {
     diagram = db.prepare('SELECT id FROM kb_pages WHERE crane_model = ? AND document = ? AND sheet_key = ? ORDER BY page_no LIMIT 1')
-      .pluck().get(e.crane_model, doc, point.sheet_key) ?? null;
+      .pluck().get(e.crane_model, own || 'schaltplan', point.sheet_key) ?? null;
   }
   return {
     id: e.id, model: e.crane_model, code: e.code, short_text: e.short_text, long_text: e.long_text,
     connector: e.connector, sheet: e.sheet, lsb_address: e.lsb_address,
-    measuring_point: point, diagram_page_id: diagram, lsb,
+    measuring_point: point, diagram_page_id: diagram, lsb, trace,
     components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area })),
   };
 }
@@ -628,9 +702,18 @@ export function experienceFor(db, model, code) {
 
 /** Vollständige Karte zu einem Herstellereintrag. */
 export function errorCard(db, e, schematic = null) {
+  const details = errorDetails(db, e, schematic);
+  const help = helpFor(e);
+  // Schritte aus dem Schaltplan direkt nach den Herstellerschritten
+  const extra = schematicSteps(details.trace, details.measuring_point, help.types)
+    .filter((t) => !help.checklist.some((c) => c.text === t)).map((text) => ({ text, source: 'schaltplan' }));
+  if (extra.length) {
+    const at = help.checklist.filter((c) => c.source === 'hersteller').length;
+    help.checklist.splice(at, 0, ...extra);
+  }
   return {
-    ...errorDetails(db, e, schematic),
-    help: helpFor(e),
+    ...details,
+    help,
     manual_pages: manualPages(db, e.crane_model, e.short_text),
     experience: experienceFor(db, e.crane_model, e.code),
   };
@@ -650,7 +733,32 @@ export function errorCardsForOrder(db, orderId) {
     ORDER BY crane_model, id`).all(...models, ...codes);
   const byCode = new Map();
   for (const r of rows) if (!byCode.has(r.code)) byCode.set(r.code, r);
-  return codes.filter((c) => byCode.has(c)).slice(0, 6).map((c) => errorCard(db, byCode.get(c), schematic));
+  const cards = codes.filter((c) => byCode.has(c)).slice(0, 6).map((c) => errorCard(db, byCode.get(c), schematic));
+  return markShared(cards);
+}
+
+/**
+ * Mehrere Codes im Auftrag, die über denselben Zwischenstecker, dasselbe Bauteil oder dasselbe
+ * Steuergerät laufen, haben oft eine gemeinsame Ursache – das steht dann auf jeder Karte.
+ */
+export function markShared(cards) {
+  const uses = new Map();
+  const add = (key, label, code) => {
+    const u = uses.get(key) ?? { label, codes: new Set() };
+    u.codes.add(code);
+    uses.set(key, u);
+  };
+  for (const c of cards) {
+    for (const p of c.trace?.plugs || []) add(`stecker:${p.plug}`, `Zwischenstecker ${p.plug}`, c.code);
+    for (const p of c.trace?.parts || []) add(`teil:${p.bmk}`, `Bauteil ${p.bmk}${p.name ? ` (${p.name})` : ''}`, c.code);
+    for (const p of c.lsb?.components || []) add(`teil:${p.bmk}`, `Bauteil ${p.bmk}${p.name ? ` (${p.name})` : ''}`, c.code);
+    if (c.measuring_point?.component) add(`gerät:${c.measuring_point.component}.${c.measuring_point.connector}`, `Stecker ${c.measuring_point.component}.${c.measuring_point.connector}`, c.code);
+  }
+  for (const c of cards) {
+    c.shared = [...uses.values()].filter((u) => u.codes.size > 1 && u.codes.has(c.code))
+      .map((u) => ({ label: u.label, codes: [...u.codes].filter((x) => x !== c.code) })).slice(0, 3);
+  }
+  return cards;
 }
 
 /* -------------------------------------------------------- Erfahrung beim Abschluss */

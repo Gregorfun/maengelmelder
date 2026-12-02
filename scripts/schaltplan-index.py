@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Schaltplan-Index: liest aus Liebherr-Schaltplänen (PDF) Kennzeichen mit Lage aus.
+
+Ergebnis ist eine JSON-Datei für `npm run schaltplan:import`. Die PDFs selbst gehören nicht
+ins Git (Urheberrecht des Herstellers); in die Datenbank kommen nur Kennzeichen, Pins,
+Signalnamen und Positionen.
+
+Aufruf (braucht PyMuPDF: pip install pymupdf):
+  python scripts/schaltplan-index.py ausgabe.json MODELL:DOKUMENT:datei.pdf [...]
+  z. B. LTM1090-4.2:schaltplan:data/archiv/handbuch/LTM1090-4.2/schaltplan.pdf
+
+Die Schaltpläne (E3-Export) haben oft eine verschobene Zeichenkodierung ohne Unicode-
+Zuordnung: Jedes Zeichen steht 29 Stellen zu tief („$“ statt „A“, Steuerzeichen statt Ziffern).
+Das Skript erkennt das je Seite und rechnet zurück.
+"""
+import json
+import re
+import sys
+
+import pymupdf
+
+TAG_RE = re.compile(r'^-([A-Z]{1,3}\d{1,4}[A-Z]?(?:\.[A-Z0-9]+)*)$')
+CONNECTOR_RE = re.compile(r'^([A-Z]{1,3}\d{1,4}[A-Z]?)\.(X\d{1,3}[A-Z]?)$')
+PIN_RE = re.compile(r'^[0-9]{1,3}[A-Z]?$|^[A-Z][0-9]{0,2}$')
+REF_RE = re.compile(r'^/(\d{1,3})\.([A-F])(\d)$')
+WORD_RE = re.compile(r'^[A-ZÄÖÜ][A-ZÄÖÜß0-9/()\-.,+ ]*$')
+SHIFT = 29
+UMLAUT_FIX = {'b': 'Ä', '\x81': 'ü'}  # verschobene Umlaute, soweit bekannt
+
+
+def decode(text):
+    out = []
+    for ch in text:
+        if ch == ' ':
+            out.append(' ')
+        elif ch in UMLAUT_FIX:
+            out.append(UMLAUT_FIX[ch])
+        else:
+            out.append(chr(ord(ch) + SHIFT) if ord(ch) + SHIFT < 0x110000 else ch)
+    return ''.join(out)
+
+
+def page_words(page):
+    """Wörter mit Lage in Leserichtung (Drehung berücksichtigt), roh und zurückgerechnet."""
+    m = page.rotation_matrix
+    raw = page.get_text('rawdict')
+    words = []
+    for block in raw['blocks']:
+        for line in block.get('lines', []):
+            for span in line['spans']:
+                cur = []
+                for ch in span['chars'] + [None]:
+                    if ch is None or ch['c'] == ' ':
+                        if cur:
+                            text = ''.join(c['c'] for c in cur)
+                            r = pymupdf.Rect(cur[0]['bbox']) | pymupdf.Rect(cur[-1]['bbox'])
+                            r = r * m
+                            words.append({'raw': text, 'x': r.x0, 'y': r.y0, 'x1': r.x1, 'y1': r.y1})
+                        cur = []
+                    else:
+                        cur.append(ch)
+    return words
+
+
+def choose_encoding(words):
+    """Kodierung der Seite: die Variante mit mehr Kennzeichen und Schriftfeld-Wörtern gewinnt."""
+    def score(texts):
+        return sum(1 for t in texts if TAG_RE.match(t) or t in ('Blatt', 'Datum', 'Name'))
+    plain = [w['raw'] for w in words]
+    shifted = [decode(w['raw']) for w in words]
+    use = shifted if score(shifted) > score(plain) else plain
+    for w, t in zip(words, use):
+        w['t'] = t.strip()
+    return [w for w in words if w['t']]
+
+
+def grid(words, width, height):
+    """Spaltenmitten (1–8) und Zeilenmitten (A–F) aus dem Rahmen der Seite."""
+    # Spaltennummern stehen ganz oben im Rahmen (darunter folgen oft Pin-Nummern)
+    digits = [w for w in words if re.fullmatch(r'[1-8]', w['t']) and w['y'] < height * 0.04]
+    top = min((w['y'] for w in digits), default=0)
+    cols = {}
+    for w in digits:
+        if w['y'] - top < 2:
+            cols.setdefault(int(w['t']), []).append((w['x'] + w['x1']) / 2)
+    rows = {}
+    for w in words:
+        if re.fullmatch(r'[A-F]', w['t']) and w['x'] < width * 0.025:
+            rows.setdefault(w['t'], []).append((w['y'] + w['y1']) / 2)
+    if len(cols) < 6 or len(rows) < 5:
+        return None
+    return ({k: sum(v) / len(v) for k, v in cols.items()}, {k: sum(v) / len(v) for k, v in rows.items()})
+
+
+def field(g, x, y):
+    if not g:
+        return None
+    cols, rows = g
+    col = min(cols, key=lambda k: abs(cols[k] - x))
+    row = min(rows, key=lambda k: abs(rows[k] - y))
+    return f'{row}{col}'
+
+
+def vertical_runs(page):
+    """Senkrechte Leitungen der Seite als durchgehende Stücke: {x: [(y0, y1), …]}.
+    Kleine Lücken (Steckersymbol, Pin-Nummer) bis 12 pt gelten als durchgehend."""
+    m = page.rotation_matrix
+    by_x = {}
+    for d in page.get_drawings():
+        if (d.get('width') or 0) < 0.3:
+            continue  # dünne Linien: Rahmen, Raster, Bemaßung
+        for it in d['items']:
+            if it[0] != 'l':
+                continue
+            a, b = it[1] * m, it[2] * m
+            if abs(a.x - b.x) < 0.3 and abs(a.y - b.y) > 0.5:
+                by_x.setdefault(round(a.x * 2) / 2, []).append((min(a.y, b.y), max(a.y, b.y)))
+    runs = {}
+    for x, segs in by_x.items():
+        segs.sort()
+        merged = [list(segs[0])]
+        for y0, y1 in segs[1:]:
+            if y0 - merged[-1][1] <= 12:
+                merged[-1][1] = max(merged[-1][1], y1)
+            else:
+                merged.append([y0, y1])
+        runs[x] = merged
+    return runs
+
+
+def wire_of(runs, x0, y):
+    """Leitung, an der eine Pin-Nummer steht (die Nummer steht rechts neben der Linie)."""
+    best = None
+    for x, merged in runs.items():
+        if not (x0 - 4.5 <= x <= x0 + 1):
+            continue
+        for i, (a, b) in enumerate(merged):
+            if a - 12 <= y <= b + 12:
+                d = abs(x0 - 1.5 - x)
+                if best is None or d < best[0]:
+                    best = (d, f'{x}:{i}')
+    return best[1] if best else None
+
+
+def index_page(page):
+    width, height = page.rect.width, page.rect.height
+    words = choose_encoding(page_words(page))
+    g = grid(words, width, height)
+    runs = vertical_runs(page)
+    wire_ids = {}
+    tags = []
+    tag_words = []
+    for w in words:
+        m = TAG_RE.match(w['t'])
+        if m:
+            tags.append({'tag': m.group(1), 'x': round(w['x'], 1), 'y': round(w['y'], 1), 'field': field(g, w['x'], w['y'])})
+            tag_words.append((m.group(1), w))
+    # Pin-Nummern gehören zum nächsten Kennzeichen links davon auf etwa gleicher Höhe:
+    # „-A44.X3 6“ (Stecker am Steuergerät) oder „-X7.S“ mit mehreren Pins darüber.
+    pins = []
+    for o in words:
+        if not PIN_RE.match(o['t']) or len(o['t']) > 3:
+            continue
+        owners = [(tag, w) for tag, w in tag_words if -10 <= o['y'] - w['y'] <= 3 and 0 <= o['x'] - w['x1'] < 120]
+        if not owners:
+            continue
+        tag, w = min(owners, key=lambda tw: (o['x'] - tw[1]['x1']) + 4 * abs(o['y'] - tw[1]['y']))
+        px = (o['x'] + o['x1']) / 2
+        rec = {'tag': tag, 'pin': o['t'], 'x': round(px, 1), 'y': round(o['y'], 1), 'field': field(g, px, o['y'])}
+        wire = wire_of(runs, o['x'], (o['y'] + o['y1']) / 2)
+        if wire:
+            rec['w'] = wire_ids.setdefault(wire, len(wire_ids) + 1)
+        c = CONNECTOR_RE.match(tag)
+        if c and o['x'] - w['x1'] < 25 and abs(o['y'] - w['y']) < 2.5:
+            # Signalname des Steuergeräts („A44.E0.1“) steht unter (Eingang) oder über (Ausgang) dem Stecker
+            near = [s for s in words if s['t'].startswith(c.group(1) + '.') and not s['t'].startswith(tag)
+                    and 8 < abs(s['y'] - w['y']) < 35 and w['x'] - 40 < s['x'] < o['x1'] + 70]
+            cx = (w['x'] + o['x1']) / 2
+            signal = min(near, key=lambda s: abs((s['x'] + s['x1']) / 2 - cx)) if near else None
+            if signal:
+                rec['signal'] = signal['t']
+                down = signal['y'] > w['y']
+                sy = signal['y']
+                lines = [s for s in words if (4 < s['y'] - sy < 40 if down else 4 < sy - s['y'] < 40)
+                         and signal['x'] - 25 < s['x'] < signal['x'] + 45
+                         and WORD_RE.match(s['t']) and not s['t'].startswith('LSB-') and s['t'] != 'PWM']
+                label = ' '.join(s['t'] for s in sorted(lines, key=lambda s: (round(s['y']), s['x'])))
+                if label:
+                    rec['label'] = label[:120]
+            refs = sorted({s['t'][1:] for s in words if REF_RE.match(s['t']) and abs(s['y'] - w['y']) < 22
+                           and w['x'] - 10 < s['x'] < o['x1'] + 40})
+            if refs:
+                rec['refs'] = refs
+        pins.append(rec)
+    # Lage der benutzten Leitungen: Nummer → [x, y oben, y unten]
+    wires = {}
+    for key, num in wire_ids.items():
+        x, i = key.split(':')
+        y0, y1 = runs[float(x)][int(i)]
+        wires[num] = [float(x), round(y0, 1), round(y1, 1)]
+    return {'width': round(width), 'height': round(height), 'tags': tags, 'pins': pins, 'wires': wires}
+
+
+def main():
+    if len(sys.argv) < 3:
+        print(__doc__)
+        sys.exit(2)
+    out = []
+    for spec in sys.argv[2:]:
+        model, document, path = spec.split(':', 2)
+        doc = pymupdf.open(path)
+        pages = []
+        for i, page in enumerate(doc):
+            p = index_page(page)
+            if p['tags']:
+                pages.append({'page_no': i + 1, **p})
+        out.append({'crane_model': model, 'document': document, 'pages': pages})
+        print(f'{model} {document}: {len(pages)} Seiten, {sum(len(p["pins"]) for p in pages)} Pins, '
+              f'{sum(len(p["tags"]) for p in pages)} Kennzeichen', file=sys.stderr)
+    with open(sys.argv[1], 'w', encoding='utf-8') as f:
+        json.dump(out, f, ensure_ascii=False)
+
+
+if __name__ == '__main__':
+    main()

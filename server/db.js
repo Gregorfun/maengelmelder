@@ -448,6 +448,52 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_repair_findings_code ON repair_findings(code, crane_model);
   `,
+  // v8: Schaltplan-Index (scripts/schaltplan-index.py → npm run schaltplan:import):
+  // Kennzeichen, Pins und Leitungen mit Lage je Schaltplanseite – für die Leitungsverfolgung
+  // vom Steckerpin im Fehlertext bis zum Bauteil.
+  `
+  CREATE TABLE kb_schematic_pins (
+    id           INTEGER PRIMARY KEY,
+    crane_model  TEXT NOT NULL,
+    document     TEXT NOT NULL,
+    page_no      INTEGER NOT NULL,
+    tag          TEXT NOT NULL,
+    base         TEXT NOT NULL,
+    pin          TEXT NOT NULL,
+    x            REAL NOT NULL,
+    y            REAL NOT NULL,
+    field        TEXT,
+    wire         INTEGER,
+    signal       TEXT,
+    label        TEXT,
+    refs         TEXT
+  );
+  CREATE INDEX idx_schematic_pins_tag ON kb_schematic_pins(crane_model, document, tag, pin);
+  CREATE INDEX idx_schematic_pins_base ON kb_schematic_pins(crane_model, document, base, pin);
+  CREATE INDEX idx_schematic_pins_wire ON kb_schematic_pins(crane_model, document, page_no, wire);
+  CREATE TABLE kb_schematic_wires (
+    crane_model  TEXT NOT NULL,
+    document     TEXT NOT NULL,
+    page_no      INTEGER NOT NULL,
+    wire         INTEGER NOT NULL,
+    x            REAL NOT NULL,
+    y0           REAL NOT NULL,
+    y1           REAL NOT NULL,
+    PRIMARY KEY (crane_model, document, page_no, wire)
+  );
+  CREATE TABLE kb_schematic_tags (
+    id           INTEGER PRIMARY KEY,
+    crane_model  TEXT NOT NULL,
+    document     TEXT NOT NULL,
+    page_no      INTEGER NOT NULL,
+    tag          TEXT NOT NULL,
+    x            REAL NOT NULL,
+    y            REAL NOT NULL,
+    field        TEXT
+  );
+  CREATE INDEX idx_schematic_tags_page ON kb_schematic_tags(crane_model, document, page_no);
+  CREATE INDEX idx_schematic_tags_tag ON kb_schematic_tags(crane_model, document, tag);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

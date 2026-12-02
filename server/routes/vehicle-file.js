@@ -207,7 +207,7 @@ export function vehicleFileRoutes({ db, config }) {
   // Fehlercode mit Reparaturhilfe. Handbuchseiten und eigene Erfahrung nur für die ersten
   // Treffer (Stichwortsuchen liefern bis zu 50 Einträge).
   function errorJson(e, ctx, full = true) {
-    return full ? errorCard(db, e, ctx.schematic) : { ...errorDetails(db, e, ctx.schematic), help: helpFor(e) };
+    return full ? errorCard(db, e, ctx.schematic) : { ...errorDetails(db, e, ctx.schematic, { withTrace: false }), help: helpFor(e) };
   }
 
   r.get('/:id/kb/errors', workshop, (req, res) => {

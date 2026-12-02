@@ -432,6 +432,18 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   sucht die Karte in der BMK-Liste des Modells das Bauteil mit dieser Adresse (Buchstabe → Busnummer: LSBA = LSB1,
   LSBB = LSB2 …) und zeigt es als betroffenes Bauteil, z. B. „N901 Längengeber Telezylinder“. Stecker/Pin im
   Fehlertext (z. B. `A361.X4:11`) sind dann nur der Busanschluss am meldenden Steuergerät.
+- **Schaltplan (Leitungsverfolgung):** Nennt der Fehlertext einen Pin mit Blatt (z. B. `A44.X3:6 U-106.F2`), verfolgt
+  die Karte die Leitung im Schaltplan des Modells: Signal am Pin mit Klartext („A44.E0.1 – Winkelgeber Kanal B
+  Vorderachse“), Zwischenstecker mit Pin (auch über mehrere Blätter, nur im selben Wagen), Kabel und das Bauteil am
+  Leitungsende mit Namen aus der BMK-Liste. Mehrere Kandidaten werden nach Übereinstimmung mit dem Signaltext geordnet.
+  Daraus entstehen konkrete Prüfschritte (markiert „Schaltplan“): Leitung durchmessen `A44.X3 Pin 6 → X233 Pin 5 → B50`,
+  Zwischenstecker öffnen, Bauteil prüfen. Busleitungen (LSB/CAN) werden nicht verfolgt – dort gilt der LSB-Teilnehmer.
+  Der Knopf „Schaltplan“ öffnet im fahrzeugeigenen Plan die Seite, auf der der Pin wirklich steht (Blattnummern weichen
+  dort teils ab). Laufen mehrere Codes eines Auftrags über denselben Stecker oder dasselbe Bauteil, steht das auf der Karte.
+
+  Der Index entsteht einmalig aus den Schaltplan-PDFs (`scripts/schaltplan-index.py`, braucht PyMuPDF; die E3-Pläne haben
+  eine verschobene Zeichenkodierung, die das Skript zurückrechnet) und wird mit `npm run schaltplan:import -- index.json`
+  übernommen (Tabellen `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags`). Die PDFs selbst kommen nicht ins Git.
 
 Die Prüfabläufe ersetzen keine Herstellervorgaben; Sicherheitseinrichtungen werden in keinem Schritt überbrückt.
 
@@ -644,6 +656,7 @@ test/              automatisierte Tests
 | `messages` | Posteingang je Benutzer: Art, Titel, Text, Ziel-Route, gelesen (ab Schema 5) |
 | `report_analyses` | Fehleranalyse je Meldung (Fakten, KI-Vorschlag); `users.is_meister`, Rolle `mechaniker` (ab Schema 6) |
 | `repair_findings` | Erfahrung zu Fehlercodes beim Abschluss: Ursache, getauschtes Teil, Fehler danach weg (ab Schema 7) |
+| `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags` | Schaltplan-Index: Pins mit Leitung, Signal und Klartext, Leitungslage, Kennzeichen mit Lage je Seite (ab Schema 8, `npm run schaltplan:import`) |
 | `schema_version` | Schema-Version für Migrationen |
 
 ### REST-API (`/api`, JSON)

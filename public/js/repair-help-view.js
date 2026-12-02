@@ -22,6 +22,27 @@ export function saveChecks(orderId, code, checks) {
   } catch { /* Speicher voll oder gesperrt – Haken gehen dann beim Neuladen verloren */ }
 }
 
+/** „WINKELGEBER KANAL B VORDERACHSE“ → „Winkelgeber Kanal B Vorderachse“ (Kürzel bleiben groß). */
+function niceLabel(text) {
+  return String(text || '').split(' ').map((w) => (w.length <= 3 || /\d/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase())).join(' ');
+}
+
+function schematicBlock(tr, btn) {
+  if (!tr) return '';
+  return html`<div class="hilfe-schaltplan">
+    <h4>📐 Aus dem Schaltplan${tr.sheet_key ? html` <span class="small muted">Blatt ${tr.sheet_key}${tr.field ? html`, Feld ${tr.field}` : ''}</span>` : ''}</h4>
+    <dl class="kv small">
+      ${tr.signal || tr.label ? html`<dt>Signal am Pin</dt><dd>${tr.signal ? html`<span class="mono">${tr.signal}</span>` : ''}${tr.signal && tr.label ? ' – ' : ''}${niceLabel(tr.label)}</dd>` : ''}
+      ${tr.parts.length ? html`<dt>${tr.parts.length > 1 ? 'Bauteile an der Leitung' : 'Bauteil an der Leitung'}</dt><dd><ul class="plain">${tr.parts.map((p) => html`<li><strong class="mono">${p.bmk}</strong>
+        ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}${p.via === 'leitung' ? html` <span class="muted">(am Leitungsende, vermutlich)</span>` : ''}</li>`)}</ul></dd>` : ''}
+      ${tr.plugs.length ? html`<dt>Zwischenstecker</dt><dd>${tr.plugs.map((p, i) => html`${i ? ', ' : ''}<span class="mono">${p.plug}</span> Pin ${p.pin}${p.sheet_key && p.sheet_key !== tr.sheet_key ? html` <span class="muted">(Blatt ${p.sheet_key})</span>` : ''}`)}</dd>` : ''}
+      ${tr.cables.length ? html`<dt>Kabel</dt><dd class="mono">${tr.cables.join(', ')}</dd>` : ''}
+      ${tr.refs.length ? html`<dt>Weiter auf</dt><dd>${tr.refs.map((r, i) => html`${i ? ', ' : ''}Blatt ${r.split('.')[0]}, Feld ${r.split('.')[1]}`)}</dd>` : ''}
+    </dl>
+    ${tr.bus ? html`<p class="small muted">Busleitung (LSB/CAN) – sie führt zu mehreren Teilnehmern; das betroffene Bauteil steht oben beim LSB-Teilnehmer.</p>` : ''}
+  </div>`;
+}
+
 function classLabel(h) {
   if (h.fault_class === 'B') return 'Bedienmeldung (B)';
   if (h.fault_class === 'E') return `Fehler E${h.fault_level != null ? ` ${h.fault_level}` : ''}`;
@@ -48,7 +69,7 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
     <dl class="kv small">
       ${h.reaction ? html`<dt>Auswirkung</dt><dd>${h.reaction}</dd>` : ''}
       ${h.spn != null ? html`<dt>SAE J1939</dt><dd>SPN ${h.spn} · FMI ${h.fmi}${h.fmi_text ? html` – ${h.fmi_text}` : ''}</dd>` : ''}
-      ${mp ? html`<dt>${lsb ? 'Meldet (Busanschluss)' : 'Messpunkt'}</dt><dd>${lsb ? 'Steuergerät' : 'Bauteil'} <strong>${mp.component}</strong>, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
+      ${mp ? html`<dt>${lsb ? 'Meldet (Busanschluss)' : e.trace ? 'Meldet' : 'Messpunkt'}</dt><dd>${lsb || e.trace ? 'Steuergerät' : 'Bauteil'} <strong>${mp.component}</strong>, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
         : h.location ? html`<dt>Steuergerät / Ort</dt><dd class="mono">${h.location}</dd>` : ''}
       ${e.connector ? html`<dt>Stecker</dt><dd>${e.connector}</dd>` : ''}
       ${e.sheet ? html`<dt>Schaltplan-Blatt</dt><dd>${e.sheet}</dd>` : ''}
@@ -62,7 +83,10 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
         <span class="small muted">${[c.area, c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon === 'oberwagen' ? 'Oberwagen' : '', c.optional ? 'Sonderausstattung' : ''].filter(Boolean).join(' · ')}</span></li>`)}</ul>`
         : html`<p class="small">In der BMK-Liste von ${e.model} steht unter ${lsb.label} kein Bauteil (oft Sonderausstattung oder ein anderer Ausbaustand).</p>`}
       ${mp ? html`<p class="small muted">Stecker ${mp.component}.${mp.connector}${mp.pin ? html`:${mp.pin}` : ''} ist nur der Busanschluss am meldenden Steuergerät – das Schadteil ist der Teilnehmer oben oder die Busleitung dorthin.</p>` : ''}
+      ${lsb.components.some((c) => c.page) ? html`<div class="rc-actions">${lsb.components.filter((c) => c.page).map((c) => btn('page', c.page.page_id, `📐 ${c.bmk} im Schaltplan${c.page.sheet_key ? ` (Blatt ${c.page.sheet_key})` : ''}`))}</div>` : ''}
     </div>` : ''}
+    ${schematicBlock(e.trace, btn)}
+    ${e.shared?.length ? html`<div class="hilfe-gemeinsam small">${e.shared.map((x) => html`<p>🔗 <strong>${x.label}</strong> betrifft auch ${x.codes.join(', ')} – gemeinsame Ursache möglich, dort zuerst prüfen.</p>`)}</div>` : ''}
 
     ${exp?.causes?.length ? html`<div class="hilfe-erfahrung">
       <h4>🧰 Erfahrung der Werkstatt (${exp.total} ${exp.total === 1 ? 'Auftrag' : 'Aufträge'})</h4>
@@ -71,16 +95,16 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
     </div>` : ''}
 
     ${h.checklist.length ? html`<h4>Prüfschritte</h4>
-      <ol class="hilfe-schritte">${h.checklist.map((c, i) => html`<li class="${c.source === 'hersteller' ? 'hersteller' : ''}">
+      <ol class="hilfe-schritte">${h.checklist.map((c, i) => html`<li class="${c.source === 'hersteller' || c.source === 'schaltplan' ? 'hersteller' : ''}">
         ${checks ? html`<label><input type="checkbox" data-hilfe-check="${e.code}" value="${i}" ${checks.has(i) ? html`checked` : ''} ${disabled ? html`disabled` : ''}>
           <span>${c.text}</span></label>` : c.text}
-        ${c.source === 'hersteller' ? html` <span class="tag">Hersteller</span>` : ''}</li>`)}</ol>
+        ${c.source === 'hersteller' ? html` <span class="tag">Hersteller</span>` : c.source === 'schaltplan' ? html` <span class="tag">Schaltplan</span>` : ''}</li>`)}</ol>
       <p class="small muted">⚠ ${h.safety}</p>`
     : html`<p class="small muted">Zu diesem Code gibt es keine Prüfschritte.</p>`}
 
     ${e.components?.length ? html`<div class="chips-static">${e.components.map((c) => html`<span class="chip-static" title="${c.area || ''}"><strong>${c.bmk}</strong> ${c.name}</span>`)}</div>` : ''}
     ${e.diagram_page_id || e.manual_pages?.length ? html`<div class="rc-actions">
-      ${e.diagram_page_id ? btn('page', e.diagram_page_id, `📐 Schaltplan Blatt ${mp?.sheet_key || ''}`) : ''}
+      ${e.diagram_page_id ? btn('page', e.diagram_page_id, `📐 Schaltplan${mp?.sheet_key || e.trace?.sheet_key ? ` Blatt ${mp?.sheet_key || e.trace.sheet_key}` : ''}`) : ''}
       ${(e.manual_pages || []).map((p) => btn('page', p.id, `📖 ${p.title} S. ${p.page_no}`))}
     </div>` : ''}
 
