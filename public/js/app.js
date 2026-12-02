@@ -12,6 +12,7 @@ import * as vehicleView from './views/vehicle.js';
 import * as dispoView from './views/dispo.js';
 import * as calendarView from './views/calendar.js';
 import * as myOrdersView from './views/my-orders.js';
+import * as inspectionsView from './views/inspections.js';
 import { scanQr } from './media.js';
 
 // Fahrer < Mechaniker < Werkstatt < Admin. Die Dispo steht außerhalb der Rangfolge (nur Dispo-Bereich und Kalender).
@@ -23,6 +24,7 @@ const ROUTES = {
   werkstatt: { view: workshopView, role: 'werkstatt', label: 'Werkstatt' },
   dispo: { view: dispoView, roles: ['dispo', 'werkstatt'], label: 'Dispo', badge: true },
   kalender: { view: calendarView, roles: ['dispo', 'werkstatt'], label: 'Kalender' },
+  pruefungen: { view: inspectionsView, roles: ['dispo', 'werkstatt'], label: 'Prüffristen', badge: true },
   verwaltung: { view: adminView, role: 'admin', label: 'Verwaltung' },
   konto: { view: accountView, roles: ['fahrer', 'werkstatt', 'dispo'], label: 'Konto', hidden: true },
   fahrzeug: { view: vehicleView, role: 'fahrer', label: 'Fahrzeug', hidden: true },
@@ -93,8 +95,14 @@ async function refreshBadges() {
   clearTimeout(badgeTimer);
   if (!state.user || state.user.must_change_password) return;
   const dispoEl = topbar.querySelector('[data-badge=dispo]');
-  const jobs = [api('/messages/count'), dispoEl ? api('/dispo/counts') : null];
-  const [mail, dispo] = await Promise.allSettled(jobs);
+  const inspEl = topbar.querySelector('[data-badge=pruefungen]');
+  const jobs = [api('/messages/count'), dispoEl ? api('/dispo/counts') : null, inspEl ? api('/inspections/counts') : null];
+  const [mail, dispo, insp] = await Promise.allSettled(jobs);
+  if (inspEl && insp.status === 'fulfilled' && insp.value) {
+    const c = insp.value;
+    setBadge(inspEl, c.ueberfaellig + c.bald, `${c.ueberfaellig} Prüffrist(en) überfällig, ${c.bald} bald fällig`);
+    inspEl.classList.toggle('badge-alarm', c.ueberfaellig > 0);
+  }
   if (mail.status === 'fulfilled') {
     const n = mail.value.unread;
     setBadge(topbar.querySelector('[data-badge=mail]'), n, `${n} ungelesene Nachricht(en)`);
@@ -110,7 +118,7 @@ async function refreshBadges() {
 }
 
 /* ---------- Posteingang (Briefkasten oben rechts) */
-const KIND_ICON = { meldung: '🔔', auftrag: '🛠️', zuweisung: '👉', dispo: '📝', termin: '📅', abgelehnt: '✖️', behoben: '✅' };
+const KIND_ICON = { meldung: '🔔', auftrag: '🛠️', zuweisung: '👉', dispo: '📝', termin: '📅', abgelehnt: '✖️', behoben: '✅', pruefung: '⏰' };
 
 function mailParts() {
   return { btn: topbar.querySelector('[data-action=mailbox]'), panel: topbar.querySelector('#mail-panel') };

@@ -70,6 +70,19 @@ Eingang Werkstatt ──► Auftrag erstellen ──► Offen → In Arbeit → 
 - **🔧 Fehlercode-Hilfe** im Auftrag und in der Fahrzeugakte: Herstellertext zerlegt, Fehlerart, Prüfschritte zum Abhaken,
   Messpunkt, Schaltplan, Handbuchseiten und die Erfahrung der eigenen Werkstatt (ohne KI)
 
+**Prüffristen** (Menü „Prüffristen“ und Reiter in der Fahrzeugakte)
+- Je Fahrzeug UVV (Sachkundiger), Sachverständigenprüfung, HU, SP, Tachograph, Ladekran, Anschlagmittel, Feuerlöscher,
+  Wartung nach Betriebsstunden oder eigene Prüfungen. Die Vorlagen bringen Start-Intervalle mit, die je Fahrzeug anpassbar
+  sind (maßgeblich ist das Prüfbuch). Fällig nach Datum und/oder Betriebsstunden.
+- Nächste Fälligkeit direkt eintragen (Plakette, Prüfbuch) oder aus letzter Prüfung + Intervall berechnen lassen.
+- Ampel: **überfällig**, **bald fällig** (30 Tage bzw. 50 Bh vorher), in Ordnung. Zähler im Menü, Hinweis in der Übersicht der Fahrzeugakte.
+- **✔ Erledigt …** speichert den Nachweis (Datum, Betriebsstunden, Ergebnis, Bemerkung) und setzt die nächste Fälligkeit
+  aus dem Intervall. Prüfberichte als PDF unter Dokumente (Art „Prüfbericht“).
+- Betriebsstundenstand = höchster bekannter Stand aus Meldungen, Reparaturhistorie und Prüfnachweisen.
+- Erinnerung (stündlich geprüft, je Stufe einmal, gesammelt) per Posteingang und Telegram an Werkstattmeister/Vertretung
+  und Admins; bei „überfällig“ auch an die Dispo.
+- Anlegen, ändern und erledigen darf die Werkstatt. Dispo und Mechaniker lesen nur, Fahrer sehen die Fristen nicht.
+
 **Dispo**
 - Werkstatt erstellt aus der Akte den **Mängelbericht auf der Firmenvorlage** (PDF, vorausgefüllt aus den offenen Meldungen, Fotos als Zusatzseiten) und übergibt ihn mit geschätzter Dauer
 - Rolle **Dispo** sieht nur Mängelberichte und Kalender und schlägt Reparaturtermine vor; die Werkstatt bestätigt oder lehnt ab
@@ -672,6 +685,7 @@ test/              automatisierte Tests
 | `repair_findings` | Erfahrung zu Fehlercodes beim Abschluss: Ursache, getauschtes Teil, Fehler danach weg (ab Schema 7) |
 | `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags` | Schaltplan-Index: Pins mit Leitung, Signal und Klartext, Leitungslage, Kennzeichen mit Lage je Seite (ab Schema 8, `npm run schaltplan:import`) |
 | `kb_fuse_assignments` | Sicherungsbelegung aus dem Schaltplan: Sicherung, Wert, Farbe, Verbraucher (ab Schema 9, `npm run schaltplan:import`) |
+| `inspections`, `inspection_log` | Prüffristen je Fahrzeug (Intervall Monate/Bh, Fälligkeit, Erinnerungsstufe) und Prüfnachweise (ab Schema 10) |
 | `schema_version` | Schema-Version für Migrationen |
 
 ### REST-API (`/api`, JSON)
@@ -712,6 +726,9 @@ test/              automatisierte Tests
 | `POST /dispo/appointments/:aid` (`{action}`) | Werkstatt / Dispo | bestätigen, ablehnen / Vorschlag zurückziehen |
 | `POST /dispo/:id/status` | Werkstatt | erledigt, zurückgezogen, wieder offen |
 | `GET /users/telegram/chats`, `POST /users/:id/telegram-test` | Admin | Telegram verknüpfen und testen |
+| `GET /inspections`, `GET /inspections/counts`, `GET /inspections/vehicle/:vid`, `GET /inspections/:id/log` | Mechaniker, Werkstatt, Dispo | Prüffristen mit Ampel, Zähler, Nachweise |
+| `POST /inspections`, `PATCH/DELETE /inspections/:id` | Werkstatt | Prüffrist anlegen, ändern, löschen |
+| `POST /inspections/:id/done` (`{done_date, hours, result, note, next_due_date?, next_due_hours?}`) | Werkstatt | Prüfung erledigt, nächste Fälligkeit |
 
 Fehler kommen als `{"error": "deutsche Meldung"}` mit passendem HTTP-Status.
 

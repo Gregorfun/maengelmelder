@@ -76,6 +76,31 @@ export const PROGRESS = [
   { key: 'abgelehnt', label: 'Abgelehnt' },
 ];
 
+// Prüffristen: Vorlagen mit Start-Intervall (anpassbar je Fahrzeug, maßgeblich ist das Prüfbuch).
+// months = Intervall in Monaten, hours = Intervall in Betriebsstunden, types = vorgeschlagen für diese Fahrzeugarten.
+export const INSPECTION_KINDS = [
+  { key: 'uvv', label: 'UVV-Prüfung (Sachkundiger)', months: 12, types: ['kran', 'lkw', 'pkw', 'anhaenger'] },
+  { key: 'sachverstaendiger', label: 'Prüfung durch Sachverständigen', months: 48, types: ['kran'] },
+  { key: 'hu', label: 'Hauptuntersuchung (HU)', months: 12, types: ['kran', 'lkw', 'pkw', 'anhaenger'] },
+  { key: 'sp', label: 'Sicherheitsprüfung (SP)', months: 6, types: ['lkw', 'anhaenger'] },
+  { key: 'tacho', label: 'Tachographenprüfung', months: 24, types: ['kran', 'lkw'] },
+  { key: 'ladekran', label: 'UVV Ladekran', months: 12, types: ['lkw'] },
+  { key: 'anschlagmittel', label: 'Anschlag- und Lastaufnahmemittel', months: 12, types: ['kran', 'lkw'] },
+  { key: 'feuerloescher', label: 'Feuerlöscher', months: 24, types: ['kran', 'lkw'] },
+  { key: 'wartung', label: 'Wartung nach Betriebsstunden', hours: 500, types: ['kran'] },
+  { key: 'sonstiges', label: 'Sonstige Prüfung / Wartung', types: [] },
+];
+
+// Ampel der Prüffristen: Vorwarnung 30 Tage bzw. 50 Betriebsstunden vor Fälligkeit
+export const INSPECTION_STATUS = [
+  { key: 'ueberfaellig', label: 'Überfällig', color: 'red' },
+  { key: 'bald', label: 'Bald fällig', color: 'orange' },
+  { key: 'ok', label: 'In Ordnung', color: 'green' },
+  { key: 'offen', label: 'Ohne Termin', color: 'grey' },
+];
+export const INSPECTION_WARN_DAYS = 30;
+export const INSPECTION_WARN_HOURS = 50;
+
 export const UNITS = ['Stk', 'l', 'kg', 'm', 'Satz', 'Paar', 'Pausch.'];
 
 export const MAX_FILES = 8;

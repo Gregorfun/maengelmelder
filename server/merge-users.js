@@ -12,6 +12,7 @@ export const USER_REFS = [
   ['legacy_repairs', 'created_by'], ['legacy_documents', 'created_by'],
   ['dispo_requests', 'created_by'], ['appointments', 'created_by'], ['appointments', 'decided_by'],
   ['messages', 'user_id'], ['report_analyses', 'created_by'], ['repair_findings', 'created_by'],
+  ['inspections', 'created_by'], ['inspection_log', 'created_by'],
 ];
 
 const RANK = { fahrer: 1, mechaniker: 2, werkstatt: 3, admin: 4 };
@@ -40,7 +41,7 @@ export function mergeUsers(db, fromId, toId, { takePassword = false } = {}) {
     db.prepare(`UPDATE users SET role = ?, is_meister = MAX(is_meister, ?), email = COALESCE(NULLIF(email, ''), ?),
         telegram_chat_id = COALESCE(NULLIF(telegram_chat_id, ''), ?), active = 1, updated_at = ?
       ${takePassword ? ', password_hash = ?, must_change_password = ?' : ''} WHERE id = ?`)
-      .run(role, from.is_meister ?? 0, from.email || null, from.telegram_chat_id || null, now,
+      .run(role, from.is_meister ?? 0, from.email || '', from.telegram_chat_id || null, now,
         ...(takePassword ? [from.password_hash, from.must_change_password] : []), toId);
     db.prepare(`UPDATE users SET active = 0, telegram_chat_id = NULL, updated_at = ? WHERE id = ?`).run(now, fromId);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(fromId);
