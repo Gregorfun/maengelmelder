@@ -27,7 +27,7 @@ const areaWords = (areas) => areas.flatMap((a) => keywords(labelOf(AREAS, a)));
 
 /** Fakten ohne KI. */
 export function analysisFacts(db, reportId) {
-  const rep = db.prepare(`SELECT r.*, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.kb_model AS v_kb_model
+  const rep = db.prepare(`SELECT r.*, v.number AS v_number, v.file_key AS v_file_key, v.name AS v_name, v.type AS v_type, v.kb_model AS v_kb_model
     FROM reports r JOIN vehicles v ON v.id = r.vehicle_id WHERE r.id = ?`).get(reportId);
   if (!rep) throw new HttpError(404, 'Meldung nicht gefunden.');
   const areas = db.prepare('SELECT area FROM report_areas WHERE report_id = ?').pluck().all(reportId);
@@ -48,7 +48,7 @@ export function analysisFacts(db, reportId) {
   // Ähnliche frühere Reparaturen (Stichwort-Treffer in Historie)
   const history = db.prepare(`SELECT h.date, h.description, h.parts, h.order_id, m.display_name AS mechanic
     FROM legacy_repairs h LEFT JOIN orders o ON o.id = h.order_id LEFT JOIN users m ON m.id = o.mechanic_id
-    WHERE h.vehicle_number = ? ORDER BY h.date DESC, h.id DESC LIMIT 400`).all(rep.v_number);
+    WHERE h.vehicle_number = ? ORDER BY h.date DESC, h.id DESC LIMIT 400`).all(rep.v_file_key);
   // Treffer zählen nur mit mindestens einem Stichwort aus der Beschreibung; lange Prüfprotokolle
   // (Inspektionen mit hunderten Wörtern) werden abgewertet, damit gezielte Reparaturen oben stehen.
   const similar = history

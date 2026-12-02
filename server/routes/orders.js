@@ -19,7 +19,7 @@ const fmtHours = (h) => String(h).replace('.', ',');
  * Werkstatt-Plattform): Mängel + Abschlussbericht, Teile, Arbeitsstunden, km/Bh aus den Meldungen.
  */
 export function addHistoryEntry(db, orderId, userId, finalReport, now = nowIso()) {
-  const o = db.prepare(`SELECT o.number, v.number AS vehicle_number FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?`).get(orderId);
+  const o = db.prepare(`SELECT o.number, v.file_key FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?`).get(orderId);
   const reports = db.prepare('SELECT number, description, odometer_km, operating_hours FROM reports WHERE order_id = ? ORDER BY created_at').all(orderId);
   const materials = db.prepare('SELECT article_no, name, quantity, unit FROM materials WHERE order_id = ? ORDER BY id').all(orderId);
   const hours = db.prepare('SELECT COALESCE(SUM(hours), 0) FROM time_entries WHERE order_id = ?').pluck().get(orderId);
@@ -37,7 +37,7 @@ export function addHistoryEntry(db, orderId, userId, finalReport, now = nowIso()
     VALUES (?, ?, ?, ?, ?, ?, ?, 'auftrag', ?, ?, ?)
     ON CONFLICT(order_id) DO UPDATE SET description = excluded.description, parts = excluded.parts,
       labor_hours = excluded.labor_hours, updated_at = excluded.updated_at`)
-    .run(o.vehicle_number, berlinDate(new Date(now)), description, parts || null, hours || null, max('odometer_km'),
+    .run(o.file_key, berlinDate(new Date(now)), description, parts || null, hours || null, max('odometer_km'),
       max('operating_hours'), orderId, userId, now);
 }
 

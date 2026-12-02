@@ -57,7 +57,7 @@ export function vehicleFileRoutes({ db, config }) {
     } catch { /* keine URL */ }
     const cols = 'SELECT id, number, name, plate, type, active FROM vehicles';
     const plateKey = nr.toUpperCase().replace(/[\s-]+/g, '');
-    const v = (req.query.kennzeichen === undefined ? db.prepare(`${cols} WHERE number = ?`).get(nr) : null)
+    const v = (req.query.kennzeichen === undefined ? db.prepare(`${cols} WHERE number = ? ORDER BY active DESC, id DESC LIMIT 1`).get(nr) : null)
       || (plateKey ? db.prepare(`${cols} WHERE REPLACE(REPLACE(UPPER(plate), ' ', ''), '-', '') = ? AND plate <> ''
           ORDER BY active DESC, id LIMIT 1`).get(plateKey) : null);
     if (!v || (!v.active && !can(req.user, 'werkstatt_sehen'))) {
@@ -96,7 +96,7 @@ export function vehicleFileRoutes({ db, config }) {
 
   r.get('/:id/file', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const nr = v.number;
+    const nr = v.file_key; // Fahrzeugakte hängt am Aktenschlüssel (bei neu vergebener ID-Nr. ≠ Nummer)
     const { models, docs, schematic } = kbContext(v);
     const count = (sql, ...p) => db.prepare(sql).pluck().get(...p);
     const areaStats = db.prepare(`
@@ -170,47 +170,47 @@ export function vehicleFileRoutes({ db, config }) {
     const repairs = db.prepare(`
       SELECT id, date, description, parts, labor_hours, mileage_km, operating_hours, source, order_id, description_html IS NOT NULL AS has_html
       FROM legacy_repairs WHERE vehicle_number = ?${like(repCols)} ORDER BY date DESC, id DESC LIMIT 500`)
-      .all(v.number, ...params(repCols));
+      .all(v.file_key, ...params(repCols));
     const listCols = ['title', 'text'];
     const defectLists = db.prepare(`
       SELECT id, list_date, title, substr(text, 1, 300) AS excerpt
       FROM legacy_defect_lists WHERE vehicle_number = ?${like(listCols)} ORDER BY list_date DESC, id DESC LIMIT 500`)
-      .all(v.number, ...params(listCols));
+      .all(v.file_key, ...params(listCols));
     res.json({ orders, reports, repairs, defect_lists: defectLists });
   });
 
   r.get('/:id/repairs/:rid', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const row = db.prepare('SELECT * FROM legacy_repairs WHERE id = ? AND vehicle_number = ?').get(id(req.params.rid, 'Reparatur'), v.number);
+    const row = db.prepare('SELECT * FROM legacy_repairs WHERE id = ? AND vehicle_number = ?').get(id(req.params.rid, 'Reparatur'), v.file_key);
     if (!row) throw notFound('Reparatur');
     res.json({ repair: row });
   });
 
   r.get('/:id/defect-lists/:lid', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const row = db.prepare('SELECT * FROM legacy_defect_lists WHERE id = ? AND vehicle_number = ?').get(id(req.params.lid, 'Mängelliste'), v.number);
+    const row = db.prepare('SELECT * FROM legacy_defect_lists WHERE id = ? AND vehicle_number = ?').get(id(req.params.lid, 'Mängelliste'), v.file_key);
     if (!row) throw notFound('Mängelliste');
     res.json({ defect_list: row });
   });
 
   r.get('/:id/datasheets', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const rows = db.prepare('SELECT id, title, source_file, rows_json, html, imported_at, updated_at FROM legacy_datasheets WHERE vehicle_number = ? ORDER BY id').all(v.number);
+    const rows = db.prepare('SELECT id, title, source_file, rows_json, html, imported_at, updated_at FROM legacy_datasheets WHERE vehicle_number = ? ORDER BY id').all(v.file_key);
     res.json({ datasheets: rows.map((d) => ({ ...d, rows: JSON.parse(d.rows_json || '[]'), rows_json: undefined })) });
   });
 
   r.get('/:id/documents', workshop, (req, res) => {
     const v = loadVehicle(req);
     const rows = db.prepare(`SELECT id, kind, title, doc_date, original_name, stored_name FROM legacy_documents
-      WHERE vehicle_number = ? ORDER BY doc_date DESC, id DESC`).all(v.number);
-    res.json({ documents: rows.map(({ stored_name: s, ...d }) => ({ ...d, available: Boolean(documentPath(config, v.number, s)) })) });
+      WHERE vehicle_number = ? ORDER BY doc_date DESC, id DESC`).all(v.file_key);
+    res.json({ documents: rows.map(({ stored_name: s, ...d }) => ({ ...d, available: Boolean(documentPath(config, v.file_key, s)) })) });
   });
 
   r.get('/:id/documents/:docId/file', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const d = db.prepare('SELECT * FROM legacy_documents WHERE id = ? AND vehicle_number = ?').get(id(req.params.docId, 'Dokument'), v.number);
+    const d = db.prepare('SELECT * FROM legacy_documents WHERE id = ? AND vehicle_number = ?').get(id(req.params.docId, 'Dokument'), v.file_key);
     if (!d) throw notFound('Dokument');
-    const file = documentPath(config, v.number, d.stored_name);
+    const file = documentPath(config, v.file_key, d.stored_name);
     if (!file) throw new HttpError(404, 'Die Datei ist nicht vorhanden.');
     sendPdf(res, file, d.original_name || `${d.title}.pdf`);
   });

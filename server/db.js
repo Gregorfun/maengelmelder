@@ -641,6 +641,46 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_onboarding_docs_status ON onboarding_docs(status);
   `,
+  // v15: ID-Nr. darf erneut vergeben werden, wenn das alte Fahrzeug inaktiv ist (und die FIN eine andere) –
+  // eindeutig ist sie nur noch unter den aktiven Fahrzeugen. file_key: fester Schlüssel der Fahrzeugakte
+  // (Historie, Datenblätter, Dokumente, Mängellisten = Spalte vehicle_number dort). Bisher = Nummer; ein
+  // Fahrzeug mit wiederverwendeter Nummer bekommt einen eigenen, damit es die Akte des alten nicht erbt.
+  {
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE vehicles_new (
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL COLLATE NOCASE,
+    name        TEXT NOT NULL,
+    plate       TEXT NOT NULL DEFAULT '',
+    type        TEXT NOT NULL CHECK (type IN ('kran','lkw','pkw','anhaenger')),
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    vin         TEXT NOT NULL DEFAULT '',
+    year_built  INTEGER,
+    location    TEXT NOT NULL DEFAULT '',
+    notes       TEXT NOT NULL DEFAULT '',
+    kb_model    TEXT NOT NULL DEFAULT '',
+    file_key    TEXT COLLATE NOCASE
+  );
+  INSERT INTO vehicles_new (id, number, name, plate, type, active, created_at, updated_at, vin, year_built, location, notes, kb_model, file_key)
+    SELECT id, number, name, plate, type, active, created_at, updated_at, vin, year_built, location, notes, kb_model, number FROM vehicles;
+  DROP TABLE vehicles;
+  ALTER TABLE vehicles_new RENAME TO vehicles;
+  CREATE UNIQUE INDEX idx_vehicles_number_active ON vehicles(number COLLATE NOCASE) WHERE active = 1;
+  CREATE UNIQUE INDEX idx_vehicles_file_key ON vehicles(file_key COLLATE NOCASE);
+  CREATE INDEX idx_vehicles_number ON vehicles(number COLLATE NOCASE);
+  -- Aktenschlüssel automatisch: die Nummer, ist sie als Schlüssel schon belegt, Nummer~id
+  CREATE TRIGGER vehicles_file_key AFTER INSERT ON vehicles WHEN NEW.file_key IS NULL
+  BEGIN
+    UPDATE vehicles SET file_key = CASE
+      WHEN EXISTS (SELECT 1 FROM vehicles WHERE file_key = NEW.number AND id <> NEW.id) THEN NEW.number || '~' || NEW.id
+      ELSE NEW.number END
+    WHERE id = NEW.id;
+  END;
+  `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -30,7 +30,7 @@ export function knownHours(db, vehicleIds = null) {
         FROM reports r JOIN vehicles v ON v.id = r.vehicle_id WHERE r.operating_hours IS NOT NULL ${filter}
       UNION ALL
       SELECT v.id, h.operating_hours, h.date
-        FROM legacy_repairs h JOIN vehicles v ON v.number = h.vehicle_number WHERE h.operating_hours IS NOT NULL ${filter}
+        FROM legacy_repairs h JOIN vehicles v ON v.file_key = h.vehicle_number WHERE h.operating_hours IS NOT NULL ${filter}
       UNION ALL
       SELECT i.vehicle_id, l.hours, l.done_date
         FROM inspection_log l JOIN inspections i ON i.id = l.inspection_id JOIN vehicles v ON v.id = i.vehicle_id

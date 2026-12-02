@@ -394,12 +394,12 @@ export async function processDoc(db, config, row, { onProgress } = {}) {
   if (!file || !fs.existsSync(file)) throw new Error('Die hochgeladene Datei fehlt – bitte neu hochladen.');
 
   if (def.process === 'ablage') {
-    const dir = path.join(config.archiveDir, 'fahrzeug', safeVehicleDir(v.number));
+    const dir = path.join(config.archiveDir, 'fahrzeug', safeVehicleDir(v.file_key));
     fs.mkdirSync(dir, { recursive: true });
     const stored = `${crypto.randomBytes(16).toString('hex')}.pdf`;
     fs.copyFileSync(file, path.join(dir, stored));
     const docId = db.prepare(`INSERT INTO legacy_documents (vehicle_number, kind, title, doc_date, stored_name, original_name, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(v.number, row.kind, def.label, berlinDate(), stored, row.file_name, row.updated_by, nowIso()).lastInsertRowid;
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(v.file_key, row.kind, def.label, berlinDate(), stored, row.file_name, row.updated_by, nowIso()).lastInsertRowid;
     fs.rmSync(file, { force: true });
     return { stored_in: 'akte', document_id: Number(docId) };
   }

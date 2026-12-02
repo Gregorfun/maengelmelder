@@ -734,8 +734,9 @@ export function experienceFor(db, model, code) {
     causes.set(key, c);
   }
   const history = db.prepare(`
-    SELECT date, vehicle_number, substr(description, 1, 400) AS description, parts
-    FROM legacy_repairs WHERE description LIKE ? ORDER BY date DESC, id DESC LIMIT 5`).all(`%${code}%`);
+    SELECT h.date, COALESCE(v.number, h.vehicle_number) AS vehicle_number, substr(h.description, 1, 400) AS description, h.parts
+    FROM legacy_repairs h LEFT JOIN vehicles v ON v.file_key = h.vehicle_number
+    WHERE h.description LIKE ? ORDER BY h.date DESC, h.id DESC LIMIT 5`).all(`%${code}%`);
   return {
     total: findings.length,
     causes: [...causes.values()].sort((a, b) => b.count - a.count).slice(0, 5)

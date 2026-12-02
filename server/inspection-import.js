@@ -138,12 +138,15 @@ const PARSERS = {
 /* ---------- Fahrzeuge finden */
 
 export function vehicleIndex(db) {
-  const vehicles = db.prepare('SELECT id, number, name, plate, type, active FROM vehicles').all();
+  // aktive zuerst: bei neu vergebener ID-Nr. gewinnt das aktive Fahrzeug gegen das inaktive gleicher Nummer
+  const vehicles = db.prepare('SELECT id, number, name, plate, type, active FROM vehicles ORDER BY active DESC, id DESC').all();
   const byKey = new Map();
   const names = new Map();
   const put = (k, v) => {
     if (!k) return;
-    if (byKey.has(k) && byKey.get(k).id !== v.id) byKey.set(k, null); // mehrdeutig
+    const prev = byKey.get(k);
+    if (prev && prev.active && !v.active) return;
+    if (byKey.has(k) && prev?.id !== v.id) byKey.set(k, null); // mehrdeutig
     else byKey.set(k, v);
   };
   for (const v of vehicles) {

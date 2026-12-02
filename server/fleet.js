@@ -6,6 +6,7 @@
 // Die Plattform-ID (z. B. FZ-0042) wird zur Fahrzeugnummer im Mängelmelder.
 import { HttpError, number as num, text, vehicleNumber } from './http.js';
 import { nowIso } from './services.js';
+import { checkNumber, normVin } from './vehicle-numbers.js';
 import { VEHICLE_TYPES, keysOf } from '../public/js/constants.js';
 
 const TYPE_KEYS = keysOf(VEHICLE_TYPES);
@@ -151,7 +152,8 @@ export function applyFleet(db, records, present, { dryRun = false, defaultType =
 
   const ROLLBACK = Symbol('rollback');
   const run = db.transaction(() => {
-    const findV = db.prepare('SELECT * FROM vehicles WHERE number = ?');
+    // bei mehrfach vergebener ID-Nr. das aktive Fahrzeug (sonst das zuletzt angelegte)
+    const findV = db.prepare('SELECT * FROM vehicles WHERE number = ? ORDER BY active DESC, id DESC LIMIT 1');
     const insert = db.prepare(`
       INSERT INTO vehicles (number, name, plate, type, active, vin, year_built, location, notes, created_at, updated_at)
       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`);
@@ -186,7 +188,12 @@ export function applyFleet(db, records, present, { dryRun = false, defaultType =
           if (!explicitType) throw new HttpError(400, `Kategorie „${get(values, 'category')}“ unbekannt (erlaubt: Kran, LKW, PKW, Anhänger).`);
         }
 
-        const existing = findV.get(nr);
+        let existing = findV.get(nr);
+        // Nummer eines inaktiven Fahrzeugs mit anderer FIN: das ist ein neues Fahrzeug (ID-Nr. neu vergeben)
+        if (existing && !existing.active && present.has('vin') && data.vin && normVin(data.vin) !== normVin(existing.vin)) {
+          checkNumber(db, { number: nr, vin: data.vin, active: 1 });
+          existing = null;
+        }
         if (existing) {
           // Nur Felder überschreiben, die in der Quelle vorkommen
           const keep = { plate: 'plate', vin: 'vin', year: 'year_built', location: 'location', notes: 'notes' };

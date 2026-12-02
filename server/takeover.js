@@ -96,7 +96,7 @@ export async function takeOver(db, { source, config, copyFiles = true, logger = 
   const mapGet = db.prepare('SELECT local_id FROM platform_map WHERE kind = ? AND platform_id = ?').pluck();
   const mapSet = db.prepare('INSERT INTO platform_map (kind, platform_id, local_id) VALUES (?, ?, ?)');
   const mapped = (kind, pid) => (pid == null ? null : mapGet.get(kind, String(pid)) ?? null);
-  const vehicleId = db.prepare('SELECT id FROM vehicles WHERE number = ?').pluck();
+  const vehicleId = db.prepare('SELECT id FROM vehicles WHERE number = ? ORDER BY active DESC, id DESC LIMIT 1').pluck();
   const copiedPhotos = [];
 
   db.transaction(() => {

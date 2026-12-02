@@ -45,13 +45,13 @@ export default function vehicleEditRoutes({ db, config }) {
     const info = db.prepare(`
       INSERT INTO legacy_repairs (vehicle_number, date, description, parts, labor_hours, mileage_km, operating_hours, source, created_by, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'hand', ?, ?)`)
-      .run(v.number, f.date, f.description, f.parts, f.labor_hours, f.mileage_km, f.operating_hours, req.user.id, nowIso());
+      .run(v.file_key, f.date, f.description, f.parts, f.labor_hours, f.mileage_km, f.operating_hours, req.user.id, nowIso());
     res.status(201).json({ repair: db.prepare('SELECT * FROM legacy_repairs WHERE id = ?').get(info.lastInsertRowid) });
   });
 
   r.patch('/:id/repairs/:rid', (req, res) => {
     const v = loadVehicle(req);
-    const row = db.prepare('SELECT * FROM legacy_repairs WHERE id = ? AND vehicle_number = ?').get(id(req.params.rid, 'Eintrag'), v.number);
+    const row = db.prepare('SELECT * FROM legacy_repairs WHERE id = ? AND vehicle_number = ?').get(id(req.params.rid, 'Eintrag'), v.file_key);
     if (!row) throw notFound('Eintrag');
     const f = repairFields(req.body ?? {}, true);
     // Geänderter Text ersetzt die formatierte Originalfassung aus Word (sonst zeigte sie Veraltetes)
@@ -66,7 +66,7 @@ export default function vehicleEditRoutes({ db, config }) {
 
   r.delete('/:id/repairs/:rid', (req, res) => {
     const v = loadVehicle(req);
-    const info = db.prepare('DELETE FROM legacy_repairs WHERE id = ? AND vehicle_number = ?').run(id(req.params.rid, 'Eintrag'), v.number);
+    const info = db.prepare('DELETE FROM legacy_repairs WHERE id = ? AND vehicle_number = ?').run(id(req.params.rid, 'Eintrag'), v.file_key);
     if (!info.changes) throw notFound('Eintrag');
     res.json({ ok: true });
   });
@@ -91,13 +91,13 @@ export default function vehicleEditRoutes({ db, config }) {
     const rows = rowsField(b.rows);
     const now = nowIso();
     const info = db.prepare(`INSERT INTO legacy_datasheets (vehicle_number, title, source_file, rows_json, html, imported_at, updated_at)
-      VALUES (?, ?, 'Mängelmelder', ?, NULL, ?, ?)`).run(v.number, title, JSON.stringify(rows), now, now);
+      VALUES (?, ?, 'Mängelmelder', ?, NULL, ?, ?)`).run(v.file_key, title, JSON.stringify(rows), now, now);
     res.status(201).json({ id: info.lastInsertRowid });
   });
 
   r.patch('/:id/datasheets/:did', (req, res) => {
     const v = loadVehicle(req);
-    const row = db.prepare('SELECT * FROM legacy_datasheets WHERE id = ? AND vehicle_number = ?').get(id(req.params.did, 'Datenblatt'), v.number);
+    const row = db.prepare('SELECT * FROM legacy_datasheets WHERE id = ? AND vehicle_number = ?').get(id(req.params.did, 'Datenblatt'), v.file_key);
     if (!row) throw notFound('Datenblatt');
     const b = req.body ?? {};
     const title = b.title !== undefined ? text(b.title, 'Titel', { required: true, max: 200 }) : row.title;
@@ -111,7 +111,7 @@ export default function vehicleEditRoutes({ db, config }) {
 
   r.delete('/:id/datasheets/:did', (req, res) => {
     const v = loadVehicle(req);
-    const info = db.prepare('DELETE FROM legacy_datasheets WHERE id = ? AND vehicle_number = ?').run(id(req.params.did, 'Datenblatt'), v.number);
+    const info = db.prepare('DELETE FROM legacy_datasheets WHERE id = ? AND vehicle_number = ?').run(id(req.params.did, 'Datenblatt'), v.file_key);
     if (!info.changes) throw notFound('Datenblatt');
     res.json({ ok: true });
   });
@@ -151,12 +151,12 @@ export default function vehicleEditRoutes({ db, config }) {
       const kind = DOC_KINDS.includes(b.kind) ? b.kind : 'sonstiges';
       const title = text(b.title, 'Titel', { max: 300 }) || file.originalname.replace(/\.pdf$/i, '');
       const docDate = isoDate(b.doc_date, 'Datum');
-      const dir = path.join(config.archiveDir, 'fahrzeug', safeVehicleDir(v.number));
+      const dir = path.join(config.archiveDir, 'fahrzeug', safeVehicleDir(v.file_key));
       fs.mkdirSync(dir, { recursive: true });
       fs.renameSync(file.path, path.join(dir, file.filename));
       const info = db.prepare(`
         INSERT INTO legacy_documents (vehicle_number, kind, title, doc_date, stored_name, original_name, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(v.number, kind, title, docDate, file.filename, file.originalname, req.user.id, nowIso());
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(v.file_key, kind, title, docDate, file.filename, file.originalname, req.user.id, nowIso());
       res.status(201).json({ id: info.lastInsertRowid });
     } catch (e) {
       if (file) fs.rmSync(file.path, { force: true });
@@ -166,7 +166,7 @@ export default function vehicleEditRoutes({ db, config }) {
 
   r.patch('/:id/documents/:docId', (req, res) => {
     const v = loadVehicle(req);
-    const d = db.prepare('SELECT * FROM legacy_documents WHERE id = ? AND vehicle_number = ?').get(id(req.params.docId, 'Dokument'), v.number);
+    const d = db.prepare('SELECT * FROM legacy_documents WHERE id = ? AND vehicle_number = ?').get(id(req.params.docId, 'Dokument'), v.file_key);
     if (!d) throw notFound('Dokument');
     const b = req.body ?? {};
     const title = b.title !== undefined ? text(b.title, 'Titel', { required: true, max: 300 }) : d.title;
@@ -178,11 +178,11 @@ export default function vehicleEditRoutes({ db, config }) {
 
   r.delete('/:id/documents/:docId', (req, res) => {
     const v = loadVehicle(req);
-    const d = db.prepare('SELECT * FROM legacy_documents WHERE id = ? AND vehicle_number = ?').get(id(req.params.docId, 'Dokument'), v.number);
+    const d = db.prepare('SELECT * FROM legacy_documents WHERE id = ? AND vehicle_number = ?').get(id(req.params.docId, 'Dokument'), v.file_key);
     if (!d) throw notFound('Dokument');
     db.prepare('DELETE FROM legacy_documents WHERE id = ?').run(d.id);
     // Datei nur aus der eigenen Ablage löschen – der Spiegel der Plattform bleibt unangetastet
-    const own = path.join(config.archiveDir, 'fahrzeug', safeVehicleDir(v.number), path.basename(d.stored_name));
+    const own = path.join(config.archiveDir, 'fahrzeug', safeVehicleDir(v.file_key), path.basename(d.stored_name));
     fs.rm(own, { force: true }, () => {});
     res.json({ ok: true });
   });

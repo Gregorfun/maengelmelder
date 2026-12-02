@@ -5,6 +5,7 @@ import { HttpError, bool, id, notFound, number, oneOf, text, vehicleNumber } fro
 import { getVehicle, listVehicles, nowIso } from '../services.js';
 import { importFleet } from '../fleet.js';
 import { createJob } from '../onboarding.js';
+import { checkNumber, vehicleByNumber } from '../vehicle-numbers.js';
 import { VEHICLE_TYPES, keysOf } from '../../public/js/constants.js';
 
 const TYPE_KEYS = keysOf(VEHICLE_TYPES);
@@ -40,10 +41,9 @@ export default function vehicleRoutes({ db, config, logger }) {
   r.post('/', creator, (req, res) => {
     const b = req.body ?? {};
     const nr = vehicleNumber(b.number);
-    if (db.prepare('SELECT 1 FROM vehicles WHERE number = ?').get(nr)) {
-      throw new HttpError(409, `Die Fahrzeugnummer „${nr}“ ist schon vergeben.`);
-    }
     const m = masterData(b);
+    // ID-Nr. eines inaktiven Fahrzeugs darf neu vergeben werden, wenn die FIN eine andere ist
+    checkNumber(db, { number: nr, vin: m.vin, active: b.active === undefined || bool(b.active) });
     const now = nowIso();
     const info = db.prepare(`
       INSERT INTO vehicles (number, name, plate, type, active, vin, year_built, location, notes, created_at, updated_at)
@@ -73,7 +73,7 @@ export default function vehicleRoutes({ db, config, logger }) {
     // neu übernommene Fahrzeuge bekommen ebenfalls die Unterlagen-Checkliste
     if (!result.dry_run) {
       for (const c of result.created) {
-        const v = db.prepare('SELECT * FROM vehicles WHERE number = ?').get(c.number);
+        const v = vehicleByNumber(db, c.number);
         if (v) createJob(db, config, v, req.user.id, { logger });
       }
     }
@@ -86,18 +86,20 @@ export default function vehicleRoutes({ db, config, logger }) {
     if (!v) throw notFound('Fahrzeug');
     const b = req.body ?? {};
     const nr = b.number !== undefined ? vehicleNumber(b.number) : v.number;
-    if (nr.toLowerCase() !== v.number.toLowerCase()
-      && db.prepare('SELECT 1 FROM vehicles WHERE number = ? AND id <> ?').get(nr, vehicleId)) {
-      throw new HttpError(409, `Die Fahrzeugnummer „${nr}“ ist schon vergeben.`);
-    }
     const m = masterData(b, v);
+    const active = b.active !== undefined ? (bool(b.active) ? 1 : 0) : v.active;
+    // Nummer, FIN oder Aktivierung geändert: Regeln für mehrfach vergebene ID-Nr. prüfen
+    if (nr.toLowerCase() !== v.number.toLowerCase() || m.vin !== v.vin || (active && !v.active)) {
+      checkNumber(db, { number: nr, vin: m.vin, active, selfId: vehicleId });
+    }
+    // Die Fahrzeugakte (Historie, Dokumente …) hängt am festen Aktenschlüssel und bleibt beim Umbenennen erhalten
     db.prepare(`UPDATE vehicles SET number = ?, name = ?, plate = ?, type = ?, active = ?,
       vin = ?, year_built = ?, location = ?, notes = ?, updated_at = ? WHERE id = ?`).run(
       nr,
       b.name !== undefined ? text(b.name, 'Bezeichnung', { required: true, max: 120 }) : v.name,
       b.plate !== undefined ? text(b.plate, 'Kennzeichen', { max: 20 }).toUpperCase() : v.plate,
       b.type !== undefined ? oneOf(b.type, 'Fahrzeugtyp', TYPE_KEYS) : v.type,
-      b.active !== undefined ? (bool(b.active) ? 1 : 0) : v.active,
+      active,
       m.vin, m.year_built, m.location, m.notes,
       nowIso(),
       vehicleId,

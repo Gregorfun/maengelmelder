@@ -53,21 +53,21 @@ const clip = (s, n) => {
 
 /** Fall als Text für die KI – ohne Personennamen. Für einen Auftrag (alle Meldungen) … */
 export function buildCase(db, orderId) {
-  const order = db.prepare(`SELECT o.*, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.kb_model AS v_kb_model, v.year_built AS v_year
+  const order = db.prepare(`SELECT o.*, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.kb_model AS v_kb_model, v.file_key AS v_file_key, v.year_built AS v_year
     FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?`).get(orderId);
   if (!order) throw new HttpError(404, 'Auftrag nicht gefunden.');
   const reports = reportRows(db, 'r.order_id = ?', [orderId]);
   if (!reports.length) throw new HttpError(400, 'Zu diesem Auftrag gibt es keine Meldung, die beurteilt werden könnte.');
-  return composeCase(db, { id: order.vehicle_id, number: order.v_number, name: order.v_name, type: order.v_type, year: order.v_year, kb_model: order.v_kb_model },
+  return composeCase(db, { id: order.vehicle_id, number: order.v_number, name: order.v_name, type: order.v_type, year: order.v_year, kb_model: order.v_kb_model, file_key: order.v_file_key },
     reports, orderId);
 }
 
 /** … oder für eine einzelne Meldung (Analyse des Meisters vor der Zuordnung). */
 export function buildReportCase(db, reportId) {
-  const rep = db.prepare(`SELECT r.vehicle_id, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.kb_model AS v_kb_model, v.year_built AS v_year
+  const rep = db.prepare(`SELECT r.vehicle_id, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.kb_model AS v_kb_model, v.file_key AS v_file_key, v.year_built AS v_year
     FROM reports r JOIN vehicles v ON v.id = r.vehicle_id WHERE r.id = ?`).get(reportId);
   if (!rep) throw new HttpError(404, 'Meldung nicht gefunden.');
-  return composeCase(db, { id: rep.vehicle_id, number: rep.v_number, name: rep.v_name, type: rep.v_type, year: rep.v_year, kb_model: rep.v_kb_model },
+  return composeCase(db, { id: rep.vehicle_id, number: rep.v_number, name: rep.v_name, type: rep.v_type, year: rep.v_year, kb_model: rep.v_kb_model, file_key: rep.v_file_key },
     reportRows(db, 'r.id = ?', [reportId]), null);
 }
 
@@ -80,7 +80,7 @@ function reportRows(db, where, params) {
 function composeCase(db, vehicle, reports, orderId) {
   const history = db.prepare(`SELECT date, description, parts FROM legacy_repairs
     WHERE vehicle_number = ? AND (? IS NULL OR order_id IS NULL OR order_id <> ?) ORDER BY date DESC, id DESC LIMIT 15`)
-    .all(vehicle.number, orderId, orderId);
+    .all(vehicle.file_key ?? vehicle.number, orderId, orderId);
 
   const models = modelsForVehicle(vehicle, kbModels(db));
   const codes = codesInText(reports.map((r) => r.description).join(' '));
