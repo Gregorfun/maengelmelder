@@ -110,7 +110,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
         ${order.error_help?.length ? html`<section class="ai-box">
           <h3>🔧 Fehlercode-Hilfe</h3>
           <p class="small muted">Aus den Herstellerdaten, allgemeinen Prüfabläufen und der Erfahrung der Werkstatt. Haken bleiben auf diesem Gerät gespeichert.</p>
-          <div class="stack">${order.error_help.map((c) => errorHelpCard(c, { act: 'data-panel', checks: loadChecks(order.id, c.code), disabled: done }))}</div>
+          <div class="stack">${order.error_help.map((c) => errorHelpCard(c, { act: 'data-panel', checks: loadChecks(order.id, c.code), disabled: done, report: { order_id: order.id } }))}</div>
           ${done ? '' : html`<div class="row"><button class="btn btn-sm" data-panel="hilfe-bericht">Abgehakte Schritte in den Abschlussbericht übernehmen</button></div>`}
         </section>` : ''}
         ${config.ai_enabled && order.reports.length ? aiSection() : ''}

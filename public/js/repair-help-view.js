@@ -1,5 +1,40 @@
 // Reparaturhilfe zu Fehlercodes: Karte (Auftrag und Fahrzeugakte) und Erfassung beim Abschluss.
-import { fmtYmd, html } from './util.js';
+import { api } from './api.js';
+import { formDialog } from './dialog.js';
+import { fmtYmd, html, toast } from './util.js';
+
+const ISSUES = [
+  ['bauteil', 'Falsches Bauteil'], ['schritt', 'Prüfschritt falsch oder unklar'],
+  ['schaltplan', 'Schaltplan / Stecker stimmt nicht'], ['handbuch', 'Handbuchseite passt nicht'], ['sonstiges', 'Sonstiges'],
+];
+
+/** „Fehler melden“: Dialog, dann Nachricht an die Admins. Ein Klick-Handler für alle Karten. */
+async function reportIssue(btn) {
+  const ctx = JSON.parse(btn.dataset.hilfeMelden || '{}');
+  const ok = await formDialog({
+    title: `Fehler in der Hilfe zu ${ctx.code} melden`,
+    okLabel: 'Melden',
+    content: html`<p class="small muted">Die Admins bekommen eine Nachricht und prüfen den Eintrag.</p>
+      <label class="field"><span>Was stimmt nicht?</span>
+        <select name="issue">${ISSUES.map(([k, l]) => html`<option value="${k}">${l}</option>`)}</select></label>
+      <label class="field"><span>Beschreibung</span>
+        <textarea name="note" rows="4" maxlength="1000" required placeholder="z. B. B50 sitzt an Achse 2, nicht an der Vorderachse"></textarea></label>`,
+    onSubmit: (fd) => api('/kb/hilfe-meldung', {
+      method: 'POST', body: { ...ctx, issue: fd.get('issue'), note: fd.get('note') },
+    }),
+  });
+  if (ok) toast('Danke – die Admins wurden benachrichtigt.', 'ok');
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target.closest?.('[data-hilfe-melden]');
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    reportIssue(btn);
+  }, true);
+}
 
 const IMPACT = {
   stark: html`<span class="badge badge-red">Funktion eingeschränkt</span>`,
@@ -54,7 +89,7 @@ function classLabel(h) {
  * act: Attribut für Knöpfe („data-action“ in der Fahrzeugakte, „data-panel“ im Auftrag).
  * checks: Set der abgehakten Schritte (nur im Auftrag; ohne → Liste ohne Haken).
  */
-export function errorHelpCard(e, { act = 'data-action', checks = null, disabled = false } = {}) {
+export function errorHelpCard(e, { act = 'data-action', checks = null, disabled = false, report = {} } = {}) {
   const h = e.help;
   const mp = e.measuring_point;
   const lsb = e.lsb;
@@ -112,6 +147,7 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
       <ul class="plain small">${exp.history.map((x) => html`<li><strong>${x.date ? fmtYmd(x.date) : 'ohne Datum'}</strong> · Fzg. ${x.vehicle_number} – ${x.description}
         ${x.parts ? html`<span class="muted"> · Teile: ${x.parts}</span>` : ''}</li>`)}</ul></details>` : ''}
     ${e.long_text ? html`<details><summary class="small">Herstellertext</summary><p class="pre small">${e.long_text}</p></details>` : ''}
+    <div class="hilfe-melden"><button type="button" class="btn btn-sm btn-ghost" data-hilfe-melden="${JSON.stringify({ code: e.code, model: e.model, ...report })}">⚠ Fehler melden</button></div>
   </article>`;
 }
 

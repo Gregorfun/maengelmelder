@@ -444,6 +444,10 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   Der Index entsteht einmalig aus den Schaltplan-PDFs (`scripts/schaltplan-index.py`, braucht PyMuPDF; die E3-Pläne haben
   eine verschobene Zeichenkodierung, die das Skript zurückrechnet) und wird mit `npm run schaltplan:import -- index.json`
   übernommen (Tabellen `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags`). Die PDFs selbst kommen nicht ins Git.
+- **Fehler melden:** Jede Karte hat unten „⚠ Fehler melden“. Der Mechaniker wählt, was nicht stimmt (Bauteil, Prüfschritt,
+  Schaltplan/Stecker, Handbuchseite, Sonstiges) und beschreibt es kurz. Alle Admins bekommen eine Nachricht im Posteingang
+  (und per Telegram, falls verbunden) mit Code, Modell, Fahrzeug und Auftrag; im Auftragsverlauf steht ein Eintrag
+  (`POST /api/kb/hilfe-meldung`).
 
 Die Prüfabläufe ersetzen keine Herstellervorgaben; Sicherheitseinrichtungen werden in keinem Schritt überbrückt.
 

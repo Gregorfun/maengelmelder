@@ -240,3 +240,31 @@ describe('LSB-Teilnehmer und BMK-Liste', () => {
     assert.deepEqual(errorDetails(db, { ...e, short_text: 'LSBA Teilnehmer Adr. 30 meldet sich nicht' }).lsb.components, []);
   });
 });
+
+describe('Fehler in der Hilfe melden', () => {
+  test('Meldung geht an beide Admins, steht im Auftragsverlauf', async () => {
+    const admins = [];
+    for (const u of ['admin1', 'admin2']) {
+      admins.push(Number(await createUser(db, config, { username: u, display_name: u, role: 'admin', password: 'passwort-123' })));
+    }
+    const r = await req('m1', 'POST', '/api/kb/hilfe-meldung', {
+      code: CODE.toLowerCase(), model: 'LTM1090-4.2', issue: 'bauteil', note: 'Geber sitzt woanders', order_id: orderId,
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    assert.equal(r.data.sent, 2);
+    const msgs = db.prepare(`SELECT user_id, title, body, route FROM messages WHERE kind = 'hilfe-meldung' ORDER BY user_id`).all();
+    assert.deepEqual(msgs.map((m) => m.user_id), admins);
+    assert.match(msgs[0].title, new RegExp(CODE));
+    assert.match(msgs[0].body, /Falsches Bauteil – gemeldet von Name m1 \(Auftrag #\d+, Fahrzeug 1003/);
+    assert.match(msgs[0].body, /Geber sitzt woanders/);
+    assert.equal(msgs[0].route, `werkstatt/board/auftrag/${orderId}`);
+    const ev = db.prepare('SELECT text FROM order_events WHERE order_id = ? ORDER BY id DESC LIMIT 1').pluck().get(orderId);
+    assert.equal(ev, `Fehler in der Fehlercode-Hilfe zu ${CODE} gemeldet`);
+  });
+
+  test('ohne Beschreibung, mit unbekanntem Code oder als Fahrer abgelehnt', async () => {
+    assert.equal((await req('m1', 'POST', '/api/kb/hilfe-meldung', { code: CODE, model: 'LTM1090-4.2', note: '' })).status, 400);
+    assert.equal((await req('m1', 'POST', '/api/kb/hilfe-meldung', { code: 'ABCDEF', model: 'LTM1090-4.2', note: 'x' })).status, 404);
+    assert.equal((await req('f1', 'POST', '/api/kb/hilfe-meldung', { code: CODE, model: 'LTM1090-4.2', note: 'x' })).status, 403);
+  });
+});

@@ -2,8 +2,9 @@
 // Datenblatt, Dokumente, Fehlercodes, Schaltplan, Bauteile, Handbücher).
 import { Router } from 'express';
 import { hasRole, requireRole } from '../auth.js';
-import { HttpError, id, notFound, text } from '../http.js';
-import { getVehicle, likePattern, listOrders, listReports } from '../services.js';
+import { HttpError, id, notFound, number, oneOf, text } from '../http.js';
+import { notify } from '../notify.js';
+import { addOrderEvent, getVehicle, likePattern, listOrders, listReports } from '../services.js';
 import {
   codesInText, componentName, documentsForVehicle, kbModels, modelsForVehicle, sheetTitle,
   syncInfo,
@@ -320,9 +321,53 @@ export function vehicleFileRoutes({ db, config }) {
 }
 
 /** Einzelne Seiten (Text, Bild, Original-PDF) – nur Werkstatt. */
-export function kbRoutes({ db, config }) {
+export const HELP_ISSUES = {
+  bauteil: 'Falsches Bauteil',
+  schritt: 'Prüfschritt falsch oder unklar',
+  schaltplan: 'Schaltplan / Stecker stimmt nicht',
+  handbuch: 'Handbuchseite passt nicht',
+  sonstiges: 'Sonstiges',
+};
+
+export function kbRoutes({ db, config, logger }) {
   const r = Router();
   r.use(requireRole('mechaniker'));
+
+  // „Fehler melden“ auf einer Karte der Fehlercode-Hilfe → Nachricht an alle Admins
+  r.post('/hilfe-meldung', (req, res) => {
+    const b = req.body ?? {};
+    const code = text(b.code, 'Fehlercode', { required: true, max: 12 }).toUpperCase();
+    const model = text(b.model, 'Kranmodell', { required: true, max: 40 });
+    const issue = oneOf(b.issue ?? 'sonstiges', 'Art', Object.keys(HELP_ISSUES));
+    const note = text(b.note, 'Beschreibung', { required: true, max: 1000 });
+    const e = db.prepare('SELECT short_text FROM kb_error_codes WHERE crane_model = ? AND code = ? LIMIT 1').get(model, code);
+    if (!e) throw notFound('Fehlercode');
+    const orderId = number(b.order_id, 'Auftrag', { integer: true, min: 1 });
+    const vehicleId = number(b.vehicle_id, 'Fahrzeug', { integer: true, min: 1 });
+    const order = orderId ? db.prepare('SELECT id, vehicle_id FROM orders WHERE id = ?').get(orderId) : null;
+    if (orderId && !order) throw notFound('Auftrag');
+    const vid = order?.vehicle_id ?? vehicleId;
+    const v = vid ? db.prepare('SELECT id, number, name FROM vehicles WHERE id = ?').get(vid) : null;
+    const where = [order ? `Auftrag #${order.id}` : null, v ? `Fahrzeug ${v.number}${v.name ? ` (${v.name})` : ''}` : null].filter(Boolean).join(', ');
+    const who = req.user.display_name || req.user.username;
+    const body = [
+      `${HELP_ISSUES[issue]} – gemeldet von ${who}${where ? ` (${where})` : ''}`,
+      `Code ${code} · ${model}: ${e.short_text || ''}`,
+      '',
+      note,
+    ].join('\n');
+    const sent = notify(db, config, {
+      kind: 'hilfe-meldung',
+      title: `Fehlercode-Hilfe: Fehler bei ${code} gemeldet`,
+      body,
+      route: order ? `werkstatt/board/auftrag/${order.id}` : v ? `fahrzeug/${v.id}` : null,
+      roles: ['admin'],
+      exclude: req.user.id,
+      telegram: `⚠️ Fehlercode-Hilfe ${code} (${model}): ${HELP_ISSUES[issue]}\n${who}${where ? `, ${where}` : ''}: ${note}`,
+    }, { logger });
+    if (order) addOrderEvent(db, order.id, req.user.id, `Fehler in der Fehlercode-Hilfe zu ${code} gemeldet`);
+    res.status(201).json({ sent });
+  });
 
   function loadPage(req) {
     const p = db.prepare('SELECT * FROM kb_pages WHERE id = ?').get(id(req.params.pageId, 'Seite'));

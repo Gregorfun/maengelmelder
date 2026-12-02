@@ -409,7 +409,7 @@ async function mountFile(root, route, ctx, vehicleId) {
       </form>
       <p class="muted small">Herstellerdaten: ${data.models.join(', ')}.
         ${!state.errorQ ? (data.mentioned.length ? html`In offenen Meldungen erwähnte Codes: <strong>${data.mentioned.join(', ')}</strong>.` : 'In den offenen Meldungen wird kein Fehlercode erwähnt – bitte suchen.') : ''}</p>
-      ${data.errors.length ? html`<div class="stack">${data.errors.map((e) => errorHelpCard(e))}</div>` : state.errorQ ? html`<div class="card empty"><p>Kein Eintrag gefunden.</p></div>` : ''}`);
+      ${data.errors.length ? html`<div class="stack">${data.errors.map((e) => errorHelpCard(e, { report: { vehicle_id: vehicleId } }))}</div>` : state.errorQ ? html`<div class="card empty"><p>Kein Eintrag gefunden.</p></div>` : ''}`);
   }
 
   async function renderSchaltplan() {

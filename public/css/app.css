@@ -676,6 +676,7 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .hilfe-schaltplan ul { margin: 0; }
 .hilfe-gemeinsam { margin-top: .5rem; padding: .4rem .7rem; border-left: 3px solid var(--primary); }
 .hilfe-gemeinsam p { margin: .2rem 0; }
+.hilfe-melden { display: flex; justify-content: flex-end; margin-top: .4rem; }
 .hilfe details { margin-top: .5rem; }
 .hilfe details summary { cursor: pointer; }
 .hilfe-abschluss { margin: .6rem 0; }
