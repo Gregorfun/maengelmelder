@@ -229,6 +229,8 @@ export function kbModels(db) {
  * „Liebherr LTM 1090-4.2“ → „LTM1090-4.2“. Exakter Treffer gewinnt, sonst gleicher Grundtyp.
  */
 export function modelsForVehicle(vehicle, models) {
+  // fest zugeordnetes Modell (beim Einlesen eines neuen Fahrzeugs gewählt), sobald es Unterlagen dazu gibt
+  if (vehicle.kb_model && models.includes(vehicle.kb_model)) return [vehicle.kb_model];
   const hay = squash(vehicle.name);
   const exact = models.filter((m) => m !== 'Schulung' && squash(m) && hay.includes(squash(m)));
   if (exact.length) return exact;

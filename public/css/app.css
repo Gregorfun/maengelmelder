@@ -758,3 +758,32 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .center { text-align: center; }
 .login-card .veh-or { margin: .4rem 0 .2rem; font-size: .8rem; }
+
+/* ---------- Neue Fahrzeuge einlesen */
+.ob-job { display: block; color: inherit; text-decoration: none; }
+.ob-job:hover { border-color: var(--primary); }
+.ob-job + .ob-job, .ob-done .ob-job { margin-top: .6rem; }
+.ob-job-head { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.ob-job-head .grow, .ob-doc-head .grow { flex: 1 1 12rem; }
+.ob-title { font-size: 1.2rem; margin: 0; }
+.ob-missing { margin: .4rem 0 0; color: var(--orange); }
+.ob-progress { display: flex; align-items: center; gap: .4rem; min-width: 9rem; }
+.ob-bar { flex: 1; height: 8px; min-width: 5rem; accent-color: var(--green); }
+.ob-done { margin-top: 1rem; }
+.ob-done summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }
+.ob-head, .ob-model { margin-bottom: .75rem; }
+.ob-complete { color: var(--green); font-weight: 600; margin: .6rem 0 0; }
+.ob-docs { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
+.ob-doc { border-left: 4px solid var(--orange); }
+.ob-doc p { margin: .3rem 0; }
+.ob-doc.ob-fertig, .ob-doc.ob-uebernommen { border-left-color: var(--green); }
+.ob-doc.ob-entfaellt { border-left-color: var(--muted); }
+.ob-doc.ob-wartet, .ob-doc.ob-laeuft { border-left-color: var(--primary); }
+.ob-doc.ob-fehler { border-left-color: var(--red); }
+.ob-doc-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.ob-actions { margin-top: .4rem; }
+.ob-actions .upload-progress { flex: 1 1 12rem; margin: 0; }
+.ob-file { cursor: pointer; }
+.ob-avail { background: var(--blue-bg); padding: .35rem .55rem; border-radius: 6px; }
+.ob-running { color: var(--primary); }
+.badge-gray { background: var(--surface-2); color: var(--muted); }

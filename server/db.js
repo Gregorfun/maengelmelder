@@ -602,6 +602,45 @@ const MIGRATIONS = [
   INSERT OR IGNORE INTO users (username, display_name, password_hash, role, active, must_change_password, created_at, updated_at)
     VALUES ('qr-meldung', 'Meldung ohne Anmeldung', '!', 'fahrer', 0, 0, strftime('%Y-%m-%dT%H:%M:%fZ'), strftime('%Y-%m-%dT%H:%M:%fZ'));
   `,
+  // v14: Neue Fahrzeuge einlesen – Job je Fahrzeug mit Unterlagen-Checkliste, Aufbereitung im Hintergrund.
+  // kb_model: Wissensmodell fest zugeordnet (sonst aus der Bezeichnung erkannt). source: Herkunft
+  // eingelesener Fehlercodes/Bauteile (NULL = aus der Werkstatt-Plattform übernommen).
+  `
+  ALTER TABLE vehicles ADD COLUMN kb_model TEXT NOT NULL DEFAULT '';
+  ALTER TABLE kb_error_codes ADD COLUMN source TEXT;
+  ALTER TABLE kb_components ADD COLUMN source TEXT;
+  CREATE INDEX idx_kb_errors_source ON kb_error_codes(crane_model, source);
+  CREATE INDEX idx_kb_components_source ON kb_components(crane_model, source);
+
+  CREATE TABLE onboarding_jobs (
+    id            INTEGER PRIMARY KEY,
+    vehicle_id    INTEGER NOT NULL UNIQUE REFERENCES vehicles(id) ON DELETE CASCADE,
+    model         TEXT NOT NULL DEFAULT '',
+    created_by    INTEGER REFERENCES users(id),
+    created_at    TEXT NOT NULL,
+    completed_at  TEXT,
+    reminded_at   TEXT
+  );
+  CREATE TABLE onboarding_docs (
+    id           INTEGER PRIMARY KEY,
+    job_id       INTEGER NOT NULL REFERENCES onboarding_jobs(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,
+    required     INTEGER NOT NULL DEFAULT 1,
+    status       TEXT NOT NULL DEFAULT 'offen'
+                 CHECK (status IN ('offen','wartet','laeuft','fertig','uebernommen','entfaellt','fehler')),
+    document     TEXT,
+    file_name    TEXT,
+    stored_path  TEXT,
+    size         INTEGER,
+    note         TEXT NOT NULL DEFAULT '',
+    result_json  TEXT,
+    error        TEXT,
+    updated_by   INTEGER REFERENCES users(id),
+    updated_at   TEXT NOT NULL,
+    UNIQUE (job_id, kind)
+  );
+  CREATE INDEX idx_onboarding_docs_status ON onboarding_docs(status);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

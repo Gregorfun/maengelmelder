@@ -27,7 +27,7 @@ const areaWords = (areas) => areas.flatMap((a) => keywords(labelOf(AREAS, a)));
 
 /** Fakten ohne KI. */
 export function analysisFacts(db, reportId) {
-  const rep = db.prepare(`SELECT r.*, v.number AS v_number, v.name AS v_name, v.type AS v_type
+  const rep = db.prepare(`SELECT r.*, v.number AS v_number, v.name AS v_name, v.type AS v_type, v.kb_model AS v_kb_model
     FROM reports r JOIN vehicles v ON v.id = r.vehicle_id WHERE r.id = ?`).get(reportId);
   if (!rep) throw new HttpError(404, 'Meldung nicht gefunden.');
   const areas = db.prepare('SELECT area FROM report_areas WHERE report_id = ?').pluck().all(reportId);
@@ -82,7 +82,7 @@ export function analysisFacts(db, reportId) {
 
   // Hersteller-Fehlercodes aus dem Text
   const codes = codesInText(rep.description);
-  const models = modelsForVehicle({ number: rep.v_number, name: rep.v_name, type: rep.v_type }, kbModels(db));
+  const models = modelsForVehicle({ number: rep.v_number, name: rep.v_name, type: rep.v_type, kb_model: rep.v_kb_model }, kbModels(db));
   const errorCodes = codes.length && models.length
     ? db.prepare(`SELECT crane_model, code, short_text, long_text FROM kb_error_codes
         WHERE code IN (${codes.map(() => '?').join(',')}) AND crane_model IN (${models.map(() => '?').join(',')}) LIMIT 10`)

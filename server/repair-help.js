@@ -766,7 +766,7 @@ export function errorCard(db, e, schematic = null, { docs = null } = {}) {
 
 /** Karten zu allen Fehlercodes, die in den Meldungen eines Auftrags stehen (je Code ein Eintrag). */
 export function errorCardsForOrder(db, orderId) {
-  const v = db.prepare('SELECT v.id, v.number, v.name, v.type FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?').get(orderId);
+  const v = db.prepare('SELECT v.id, v.number, v.name, v.type, v.kb_model FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?').get(orderId);
   if (!v) return [];
   const texts = db.prepare('SELECT description FROM reports WHERE order_id = ? ORDER BY created_at').pluck().all(orderId);
   const codes = codesInText(texts.join(' '));

@@ -65,6 +65,8 @@ export function readConfig(env = process.env) {
     pdfRenderer: env.PDF_RENDERER ?? 'pdftoppm',
     // Eigene Ablage für Handbücher, Schaltpläne und Fahrzeugdokumente (nach der Übernahme)
     archiveDir: path.resolve(ROOT, env.ARCHIVE_DIR || path.join(dataDir, 'archiv')),
+    // Python mit PyMuPDF für die Aufbereitung neuer Unterlagen (scripts/werkzeuge-einrichten.sh legt .venv an)
+    pythonBin: env.PYTHON_BIN || (fs.existsSync(path.join(ROOT, '.venv', 'bin', 'python')) ? path.join(ROOT, '.venv', 'bin', 'python') : 'python3'),
     // Telegram-Benachrichtigung (leer = aus)
     telegramBotToken: (env.TELEGRAM_BOT_TOKEN || '').trim(),
     // Voreingestellter Empfänger für den Mängelbericht an die Dispo (mailto-Link)

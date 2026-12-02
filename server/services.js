@@ -120,6 +120,7 @@ function vehicleJson(row) {
     year_built: row.year_built,
     location: row.location,
     notes: row.notes,
+    kb_model: row.kb_model ?? '',
     active: Boolean(row.active),
     status: vehicleStatus(row.worst_rank),
     open_reports: row.open_reports,

@@ -14,6 +14,7 @@ export const USER_REFS = [
   ['messages', 'user_id'], ['report_analyses', 'created_by'], ['repair_findings', 'created_by'],
   ['inspections', 'created_by'], ['inspection_log', 'created_by'],
   ['inspection_imports', 'created_by'], ['inspection_imports', 'undone_by'], ['role_permissions', 'updated_by'],
+  ['onboarding_jobs', 'created_by'], ['onboarding_docs', 'updated_by'],
 ];
 
 const RANK = { fahrer: 1, mechaniker: 2, werkstatt: 3, werkstattleiter: 4, admin: 5 };

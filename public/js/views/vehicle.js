@@ -149,7 +149,13 @@ async function mountFile(root, route, ctx, vehicleId) {
     const dueInsp = (insp?.inspections || []).filter((i) => i.status === 'ueberfaellig' || i.status === 'bald');
     const s = file.sync;
     const maxArea = Math.max(1, ...file.area_stats.map((a) => a.total));
-    setHtml(body, html`${dueInsp.length ? html`<div class="card insp-alert ${dueInsp.some((i) => i.status === 'ueberfaellig') ? 'is-red' : ''}">
+    const ob = file.onboarding;
+    const mayOnboard = ctx.has('fahrzeuge_anlegen') || ctx.has('fahrzeuge_verwalten');
+    const obCard = ob && !ob.completed
+      ? html`<div class="card insp-alert ob-alert"><strong>📥 Unterlagen unvollständig:</strong> ${ob.done} von ${ob.total} Pflicht-Unterlagen eingelesen${ob.busy ? ' (Aufbereitung läuft)' : ''}.
+          ${mayOnboard ? html`<a href="#/einlesen/${x.id}">Unterlagen nachreichen</a>` : ''}</div>`
+      : '';
+    setHtml(body, html`${obCard}${dueInsp.length ? html`<div class="card insp-alert ${dueInsp.some((i) => i.status === 'ueberfaellig') ? 'is-red' : ''}">
         <strong>⏰ Prüffristen:</strong> ${dueInsp.map((i, n) => html`${n ? ' · ' : ''}${i.label} ${inspectionBadge(i.status)}`)}
         <a href="#/fahrzeug/${x.id}/pruefungen">Anzeigen</a></div>` : ''}
     <div class="vf-grid">
@@ -165,6 +171,7 @@ async function mountFile(root, route, ctx, vehicleId) {
           <dt>Standort</dt><dd>${x.location || '–'}</dd>
           ${x.notes ? html`<dt>Notizen</dt><dd class="pre">${x.notes}</dd>` : ''}
           ${file.models.length ? html`<dt>Herstellerdaten</dt><dd>${file.models.join(', ')}</dd>` : ''}
+          ${mayOnboard ? html`<dt>Unterlagen</dt><dd><a href="#/einlesen/${x.id}">${ob ? (ob.completed ? '✓ eingelesen – Checkliste ansehen' : 'Checkliste öffnen') : 'Schaltplan, BMK, Anleitungen einlesen …'}</a></dd>` : ''}
         </dl>
       </section>
       <section class="card">

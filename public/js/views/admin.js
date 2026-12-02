@@ -5,6 +5,7 @@ import { typeLabel, vehicleStatusBadge } from '../components.js';
 import { confirmDialog, formDialog } from '../dialog.js';
 import { $, html, setHtml, toast } from '../util.js';
 import { mountRoles } from './roles-matrix.js';
+import { editVehicleDialog } from '../vehicle-dialog.js';
 
 const SECTIONS = [
   { key: 'benutzer', label: 'Benutzer' },
@@ -207,39 +208,15 @@ export async function mount(root, route, ctx) {
   }
 
   async function vehicleDialog(v) {
-    const r = await formDialog({
-      title: v ? `Fahrzeug ${v.number} bearbeiten` : 'Neues Fahrzeug',
-      okLabel: v ? 'Speichern' : 'Anlegen',
-      content: html`
-        <label class="field"><span>Interne Nr.</span><input name="number" value="${v?.number ?? ''}" maxlength="20" required placeholder="z. B. K-07, L-11, P-02"></label>
-        <label class="field"><span>Bezeichnung</span><input name="name" value="${v?.name ?? ''}" maxlength="120" required placeholder="z. B. Liebherr LTM 1050"></label>
-        <label class="field"><span>Kennzeichen</span><input name="plate" value="${v?.plate ?? ''}" maxlength="20" placeholder="z. B. HH-AB 123"></label>
-        <label class="field"><span>Typ</span><select name="type">${VEHICLE_TYPES.map((t) => html`<option value="${t.key}" ${v?.type === t.key ? html`selected` : ''}>${t.label}</option>`)}</select></label>
-        <div class="grid2">
-          <label class="field"><span>Fahrgestellnummer (FIN)</span><input name="vin" value="${v?.vin ?? ''}" maxlength="40"></label>
-          <label class="field"><span>Baujahr</span><input name="year_built" type="number" min="1900" max="2100" value="${v?.year_built ?? ''}"></label>
-        </div>
-        <label class="field"><span>Standort</span><input name="location" value="${v?.location ?? ''}" maxlength="100" placeholder="z. B. Halle Nord"></label>
-        <label class="field"><span>Notizen</span><textarea name="notes" rows="2" maxlength="2000">${v?.notes ?? ''}</textarea></label>
-        ${v ? html`<p class="muted small">Achtung: Wird die Nummer geändert, passen bereits gedruckte QR-Aufkleber nicht mehr.</p>` : ''}`,
-      onSubmit: (fd) => {
-        const body = {
-          number: fd.get('number'),
-          name: fd.get('name'),
-          plate: fd.get('plate'),
-          type: fd.get('type'),
-          vin: fd.get('vin'),
-          year_built: fd.get('year_built'),
-          location: fd.get('location'),
-          notes: fd.get('notes'),
-        };
-        return v ? api(`/vehicles/${v.id}`, { method: 'PATCH', body }) : api('/vehicles', { method: 'POST', body });
-      },
-    });
-    if (r) {
-      toast(v ? 'Fahrzeug gespeichert.' : `Fahrzeug ${r.vehicle.number} angelegt.`, 'ok');
-      await loadVehicles();
+    const r = await editVehicleDialog(v);
+    if (!r) return;
+    if (!v && r.onboarding) {
+      toast(`Fahrzeug ${r.vehicle.number} angelegt – jetzt die Unterlagen einlesen.`, 'ok', 5000);
+      location.hash = `#/einlesen/${r.vehicle.id}`;
+      return;
     }
+    toast(v ? 'Fahrzeug gespeichert.' : `Fahrzeug ${r.vehicle.number} angelegt.`, 'ok');
+    await loadVehicles();
   }
 
   /* ---------- Fuhrpark-Import (CSV-Export der Werkstatt-Plattform) */

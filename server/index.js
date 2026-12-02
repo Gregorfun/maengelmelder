@@ -5,6 +5,7 @@ import { createApp, VERSION } from './app.js';
 import { purgeExpiredSessions } from './auth.js';
 import { ensureInitialAdmin } from './services.js';
 import { checkInspectionReminders } from './inspections.js';
+import { remindOpenJobs } from './onboarding.js';
 
 loadEnvFile();
 const config = readConfig();
@@ -28,6 +29,18 @@ function inspectionReminders() {
 }
 setTimeout(inspectionReminders, 30_000).unref();
 setInterval(inspectionReminders, 3600 * 1000).unref();
+
+// Neue Fahrzeuge: täglich an fehlende Unterlagen erinnern
+function onboardingReminders() {
+  try {
+    const n = remindOpenJobs(db, config);
+    if (n) console.log(`Einlesen: ${n} Erinnerung(en) an fehlende Unterlagen.`);
+  } catch (e) {
+    console.error(`Einlesen-Erinnerung: ${e.message}`);
+  }
+}
+setTimeout(onboardingReminders, 60_000).unref();
+setInterval(onboardingReminders, 3600 * 1000).unref();
 
 const app = createApp({ config, db });
 const server = app.listen(config.port, config.host, () => {

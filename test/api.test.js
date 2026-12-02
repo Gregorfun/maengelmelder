@@ -326,9 +326,13 @@ describe('Rechteprüfung', () => {
     assert.equal((await driver.get('/api/reports/inbox')).status, 403);
   });
 
-  test('Werkstatt darf keine Benutzer oder Fahrzeuge verwalten', async () => {
+  test('Werkstattleiter verwaltet keine Benutzer und Fahrzeuge – darf aber neue Fahrzeuge anlegen', async () => {
     assert.equal((await workshop.get('/api/users')).status, 403);
-    assert.equal((await workshop.post('/api/vehicles', { number: 'X-1', name: 'x', type: 'pkw' })).status, 403);
+    assert.equal((await workshop.patch(`/api/vehicles/${vehicleId}`, { name: 'x' })).status, 403);
+    const created = await workshop.post('/api/vehicles', { number: 'X-1', name: 'VW Caddy', type: 'pkw' });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.onboarding, true, 'Einlese-Job angelegt');
+    assert.equal((await driver.post('/api/vehicles', { number: 'X-2', name: 'x', type: 'pkw' })).status, 403);
   });
 
   test('Ohne Login: 401', async () => {

@@ -3,6 +3,8 @@
 import { Router } from 'express';
 import { can, requirePerm, requireUser } from '../auth.js';
 import { HttpError, id, notFound, number, oneOf, text } from '../http.js';
+import { kbGeneration } from '../kb-import.js';
+import { ONBOARDING_DONE } from '../../public/js/constants.js';
 import { notify } from '../notify.js';
 import { addOrderEvent, getVehicle, likePattern, listOrders, listReports } from '../services.js';
 import {
@@ -26,7 +28,7 @@ export function vehicleFileRoutes({ db, config }) {
   // Wissensmodelle werden je Abgleich einmal ermittelt
   let modelCache = { key: null, models: [] };
   function allModels() {
-    const key = syncInfo(db)?.synced_at ?? 'none';
+    const key = `${syncInfo(db)?.synced_at ?? 'none'}|${kbGeneration()}`;
     if (modelCache.key !== key) modelCache = { key, models: kbModels(db) };
     return modelCache.models;
   }
@@ -104,9 +106,18 @@ export function vehicleFileRoutes({ db, config }) {
       WHERE r.vehicle_id = ? AND r.status <> 'abgelehnt'
       GROUP BY ra.area ORDER BY total DESC`).all(new Date(Date.now() - 365 * DAY).toISOString(), v.id);
     const m = inList(models);
+    const job = db.prepare('SELECT id, completed_at FROM onboarding_jobs WHERE vehicle_id = ?').get(v.id);
+    const jobDocs = job ? db.prepare('SELECT status FROM onboarding_docs WHERE job_id = ? AND required = 1').pluck().all(job.id) : [];
     res.json({
       vehicle: getVehicle(db, v.id),
       models,
+      // Unterlagen-Checkliste (neu angelegte Fahrzeuge): Stand für den Hinweis in der Übersicht
+      onboarding: job ? {
+        completed: Boolean(job.completed_at),
+        done: jobDocs.filter((x) => ONBOARDING_DONE.includes(x)).length,
+        total: jobDocs.length,
+        busy: jobDocs.some((x) => x === 'wartet' || x === 'laeuft'),
+      } : null,
       schematic: schematic ? { model: schematic.model, document: schematic.document, title: schematic.title, pages: schematic.pages } : null,
       counts: {
         orders_open: count(`SELECT COUNT(*) FROM orders WHERE vehicle_id = ? AND status <> 'erledigt'`, v.id),

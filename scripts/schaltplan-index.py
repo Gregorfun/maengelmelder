@@ -243,6 +243,65 @@ def index_page(page):
             'fuses': fuse_table(words)}
 
 
+def title_block(words):
+    """Schriftfeld unten rechts: Blattnummer, Anlage (=U Unterwagen …) und Zeichnungsnummer."""
+    if not words:
+        return None
+    height = max(w['y1'] for w in words)
+    low = [w for w in words if w['y'] > height * 0.85]
+
+    def right_of(label, dx, dy0, dy1, pattern=None):
+        labs = [w for w in low if w['t'] == label]
+        if not labs:
+            return None
+        lab = max(labs, key=lambda w: w['x'])
+        cand = [w for w in low if w is not lab and 0 < w['x'] - lab['x1'] < dx and dy0 <= w['y'] - lab['y'] <= dy1
+                and (pattern is None or re.fullmatch(pattern, w['t']))]
+        if not cand:
+            return None
+        return min(cand, key=lambda w: (w['x'] - lab['x1']) + 3 * abs(w['y'] - lab['y']))['t']
+
+    blatt = right_of('Blatt', 30, -10, 2, r'\d{1,4}')
+    if not blatt:
+        return None
+    anlage = right_of('Anlage', 45, -4, 4, r'=?[A-Z]{1,2}')
+    zeich = right_of('Zeich-Nr.', 160, -8, 1)
+    return {'blatt': int(blatt), 'anlage': anlage.lstrip('=') if anlage else None, 'zeich': zeich}
+
+
+def sheet_keys(doc):
+    """Blattkennung je Seite („O-60“, „U-128“) wie in den Fehlertexten. Ein Plan enthält meist zwei
+    Zeichnungen (Ober- und Unterwagen); die mit Anlage U ist der Unterwagen. Seiten ohne Anlage
+    (Deckblatt, Inhaltsverzeichnis) bekommen keine Kennung."""
+    blocks = {}
+    for i, page in enumerate(doc):
+        tb = title_block(choose_encoding(page_words(page)))
+        if tb:
+            blocks[i + 1] = tb
+    # Liebherr-Zeichnungsnummern: „…-920.…“ Unterwagen, „…-932.…“ Oberwagen; sonst entscheidet die Mehrheit der Anlagen
+    votes = {}
+    for tb in blocks.values():
+        if tb['zeich'] and tb['anlage']:
+            v = votes.setdefault(tb['zeich'], [0, 0])
+            v[0 if tb['anlage'] == 'U' else 1] += 1
+    lower = set()
+    for zeich, (u, other) in votes.items():
+        group = re.search(r'-(\d{3})\.', zeich)
+        if (group and group.group(1) == '920') or (not (group and group.group(1) == '932') and u > other):
+            lower.add(zeich)
+    keys = {}
+    seen = set()
+    for page_no, tb in sorted(blocks.items()):
+        if not tb['anlage'] or not tb['zeich']:
+            continue
+        key = f"{'U' if tb['zeich'] in lower else 'O'}-{tb['blatt']}"
+        if key in seen:
+            continue
+        seen.add(key)
+        keys[page_no] = key
+    return keys
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
@@ -256,7 +315,7 @@ def main():
             p = index_page(page)
             if p['tags'] or p['fuses']:
                 pages.append({'page_no': i + 1, **p})
-        out.append({'crane_model': model, 'document': document, 'pages': pages})
+        out.append({'crane_model': model, 'document': document, 'pages': pages, 'sheet_keys': sheet_keys(doc)})
         print(f'{model} {document}: {len(pages)} Seiten, {sum(len(p["pins"]) for p in pages)} Pins, '
               f'{sum(len(p["tags"]) for p in pages)} Kennzeichen', file=sys.stderr)
     with open(sys.argv[1], 'w', encoding='utf-8') as f:

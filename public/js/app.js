@@ -14,6 +14,7 @@ import * as calendarView from './views/calendar.js';
 import * as myOrdersView from './views/my-orders.js';
 import * as inspectionsView from './views/inspections.js';
 import * as trainingView from './views/training.js';
+import * as onboardingView from './views/onboarding.js';
 import { scanQr } from './media.js';
 
 // Sichtbarkeit nach Rechten aus der Rechte-Matrix (Verwaltung → Rollen & Rechte); der Server prüft jede Aktion zusätzlich.
@@ -26,6 +27,7 @@ const ROUTES = {
   dispo: { view: dispoView, show: (h) => h('dispo_sehen'), label: 'Dispo', badge: true },
   kalender: { view: calendarView, show: (h) => h('dispo_sehen'), label: 'Kalender' },
   pruefungen: { view: inspectionsView, show: (h) => h('pruef_sehen'), label: 'Prüffristen', badge: true },
+  einlesen: { view: onboardingView, show: (h) => h('fahrzeuge_anlegen') || h('fahrzeuge_verwalten'), label: 'Neue Fahrzeuge', badge: true },
   schulung: { view: trainingView, show: (h) => h('akte_sehen') && !h('werkstatt_sehen'), label: 'Schulung' },
   verwaltung: { view: adminView, show: (h) => h('verwaltung'), label: 'Verwaltung' },
   konto: { view: accountView, show: () => true, label: 'Konto', hidden: true },
@@ -97,8 +99,13 @@ async function refreshBadges() {
   if (!state.user || state.user.must_change_password) return;
   const dispoEl = topbar.querySelector('[data-badge=dispo]');
   const inspEl = topbar.querySelector('[data-badge=pruefungen]');
-  const jobs = [api('/messages/count'), dispoEl ? api('/dispo/counts') : null, inspEl ? api('/inspections/counts') : null];
-  const [mail, dispo, insp] = await Promise.allSettled(jobs);
+  const obEl = topbar.querySelector('[data-badge=einlesen]');
+  const jobs = [api('/messages/count'), dispoEl ? api('/dispo/counts') : null, inspEl ? api('/inspections/counts') : null,
+    obEl ? api('/einlesen/counts') : null];
+  const [mail, dispo, insp, ob] = await Promise.allSettled(jobs);
+  if (obEl && ob.status === 'fulfilled' && ob.value) {
+    setBadge(obEl, ob.value.open, `${ob.value.open} neue(s) Fahrzeug(e) mit fehlenden Unterlagen`);
+  }
   if (inspEl && insp.status === 'fulfilled' && insp.value) {
     const c = insp.value;
     setBadge(inspEl, c.ueberfaellig + c.bald, `${c.ueberfaellig} Prüffrist(en) überfällig, ${c.bald} bald fällig`);
@@ -119,7 +126,7 @@ async function refreshBadges() {
 }
 
 /* ---------- Posteingang (Briefkasten oben rechts) */
-const KIND_ICON = { meldung: '🔔', auftrag: '🛠️', zuweisung: '👉', dispo: '📝', termin: '📅', abgelehnt: '✖️', behoben: '✅', pruefung: '⏰' };
+const KIND_ICON = { meldung: '🔔', auftrag: '🛠️', zuweisung: '👉', dispo: '📝', termin: '📅', abgelehnt: '✖️', behoben: '✅', pruefung: '⏰', einlesen: '📥' };
 
 function mailParts() {
   return { btn: topbar.querySelector('[data-action=mailbox]'), panel: topbar.querySelector('#mail-panel') };

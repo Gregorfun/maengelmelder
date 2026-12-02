@@ -17,6 +17,8 @@ import dispoRoutes from './routes/dispo.js';
 import messageRoutes from './routes/messages.js';
 import inspectionRoutes from './routes/inspections.js';
 import roleRoutes from './routes/roles.js';
+import onboardingRoutes from './routes/onboarding.js';
+import { createOnboardingWorker } from './onboarding.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -45,7 +47,10 @@ export function createApp({ config, db, logger = console, aiClient }) {
   api.use(express.json({ limit: '2mb' })); // 2 MB wegen Fuhrpark-CSV-Import
   api.use(sessionMiddleware(db, config));
 
-  const deps = { db, config, limiter, logger, aiClient };
+  // Aufbereitung neu eingelesener Unterlagen im Hintergrund (je App eine Warteschlange)
+  const onboarding = createOnboardingWorker({ db, config, logger });
+  app.locals.onboarding = onboarding;
+  const deps = { db, config, limiter, logger, aiClient, onboarding };
   api.use('/auth', authRoutes(deps));
   api.use('/users', userRoutes(deps));
   api.use('/vehicles', vehicleRoutes(deps));
@@ -55,6 +60,7 @@ export function createApp({ config, db, logger = console, aiClient }) {
   api.use('/messages', messageRoutes(deps));
   api.use('/inspections', inspectionRoutes(deps));
   api.use('/roles', roleRoutes(deps));
+  api.use('/einlesen', onboardingRoutes(deps));
   api.use('/kb', kbRoutes(deps));
   api.use('/reports', reportRoutes(deps));
   api.use('/orders', orderRoutes(deps));

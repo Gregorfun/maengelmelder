@@ -4,6 +4,7 @@ import { requirePerm } from '../auth.js';
 import { HttpError, bool, id, notFound, number, oneOf, text, vehicleNumber } from '../http.js';
 import { getVehicle, listVehicles, nowIso } from '../services.js';
 import { importFleet } from '../fleet.js';
+import { createJob } from '../onboarding.js';
 import { VEHICLE_TYPES, keysOf } from '../../public/js/constants.js';
 
 const TYPE_KEYS = keysOf(VEHICLE_TYPES);
@@ -12,13 +13,15 @@ export function vehicleUrl(config, number) {
   return `${config.baseUrl}/?v=${encodeURIComponent(number)}`;
 }
 
-export default function vehicleRoutes({ db, config }) {
+export default function vehicleRoutes({ db, config, logger }) {
   const r = Router();
   const admin = requirePerm('fahrzeuge_verwalten');
+  // Anlegen dürfen auch Werkstattleiter (Recht „Neue Fahrzeuge anlegen“) – danach folgt das Einlesen der Unterlagen
+  const creator = requirePerm('fahrzeuge_anlegen', 'fahrzeuge_verwalten');
 
   // Fahrzeugliste nur für Werkstatt/Admin – Fahrer wählen per QR-Code oder Kennzeichen (/vehicles/lookup)
   // Fahrzeugliste auch für Prüffristen-Bearbeiter (Auswahl beim Anlegen)
-  r.get('/', requirePerm('werkstatt_sehen', 'pruef_bearbeiten', 'fahrzeuge_verwalten'), (req, res) => {
+  r.get('/', requirePerm('werkstatt_sehen', 'pruef_bearbeiten', 'fahrzeuge_verwalten', 'fahrzeuge_anlegen'), (req, res) => {
     const includeInactive = bool(req.query.all);
     res.json({ vehicles: listVehicles(db, { includeInactive }) });
   });
@@ -34,7 +37,7 @@ export default function vehicleRoutes({ db, config }) {
     };
   }
 
-  r.post('/', admin, (req, res) => {
+  r.post('/', creator, (req, res) => {
     const b = req.body ?? {};
     const nr = vehicleNumber(b.number);
     if (db.prepare('SELECT 1 FROM vehicles WHERE number = ?').get(nr)) {
@@ -53,7 +56,9 @@ export default function vehicleRoutes({ db, config }) {
       m.vin, m.year_built, m.location, m.notes,
       now, now,
     );
-    res.status(201).json({ vehicle: getVehicle(db, info.lastInsertRowid) });
+    const vehicle = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(info.lastInsertRowid);
+    const job = createJob(db, config, vehicle, req.user.id, { logger });
+    res.status(201).json({ vehicle: getVehicle(db, vehicle.id), onboarding: Boolean(job) });
   });
 
   // Fuhrpark aus CSV übernehmen (Export der Werkstatt-Plattform). dry_run = nur prüfen.
@@ -65,6 +70,13 @@ export default function vehicleRoutes({ db, config }) {
       defaultType: b.default_type || null,
       deactivateMissing: bool(b.deactivate_missing),
     });
+    // neu übernommene Fahrzeuge bekommen ebenfalls die Unterlagen-Checkliste
+    if (!result.dry_run) {
+      for (const c of result.created) {
+        const v = db.prepare('SELECT * FROM vehicles WHERE number = ?').get(c.number);
+        if (v) createJob(db, config, v, req.user.id, { logger });
+      }
+    }
     res.json({ result });
   });
 

@@ -12,12 +12,15 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 FROM node:22-bookworm-slim
 # poppler-utils (pdftoppm): Handbuch- und Schaltplanseiten als Bild
+# tesseract + PyMuPDF: neue Fahrzeuge einlesen (Texterkennung bei Scans, Schaltplan/BMK/Fehlercodes aufbereiten)
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu python3 python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir pymupdf
 ENV NODE_ENV=production \
     PORT=3000 \
-    DATA_DIR=/app/data
+    DATA_DIR=/app/data \
+    PYTHON_BIN=/opt/venv/bin/python
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./

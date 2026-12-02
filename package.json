@@ -22,7 +22,8 @@
     "schaltplan:import": "node scripts/schaltplan-import.js",
     "handbuch:import": "node scripts/handbuch-import.js",
     "fehlercodes:anleitung": "node scripts/fehlercodes-anleitung.js",
-    "fehlercodes:import": "node scripts/fehlercodes-import.js"
+    "fehlercodes:import": "node scripts/fehlercodes-import.js",
+    "werkzeuge": "sh scripts/werkzeuge-einrichten.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

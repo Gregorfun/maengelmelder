@@ -279,9 +279,46 @@ zurücksetzen.
   bei Nutzung).
 - Deaktivieren meldet die Person sofort ab; ihre Meldungen bleiben erhalten.
 
-**Fahrzeuge** (Verwaltung → Fahrzeuge → „Neues Fahrzeug“)
+**Fahrzeuge** (Verwaltung → Fahrzeuge → „Neues Fahrzeug“, für Werkstattleiter unter „Neue Fahrzeuge“)
 - Interne Nr. (z. B. `K-07`, `L-11`, `P-02`), Bezeichnung, Kennzeichen, Typ (Kran/LKW/PKW).
 - Nicht mehr genutzte Fahrzeuge deaktivieren statt löschen (Historie bleibt).
+
+### Neue Fahrzeuge einlesen
+
+Wer ein Fahrzeug anlegt (Recht „Neue Fahrzeuge anlegen“, Voreinstellung Werkstattleiter und Admin),
+bekommt eine **Checkliste der Unterlagen** (Menü „Neue Fahrzeuge“, `#/einlesen/<id>`):
+
+| Typ | Pflicht | Optional |
+|---|---|---|
+| Kran | Schaltplan Elektrik, BMK-Liste Ober- und Unterwagen, Original-Fehlercodeliste, Betriebsanleitung, Wartungsanleitung, Hydraulikplan, Pneumatikplan, Fahrzeugschein | BMK-Liste Motor, Betriebsstoffe, Diagnosehandbuch |
+| LKW | Fahrzeugschein | Betriebsanleitung, Wartungsanleitung, Schaltplan |
+| PKW, Anhänger | Fahrzeugschein | Betriebsanleitung |
+
+(Katalog: `ONBOARDING_DOCS` in `public/js/constants.js`.) Jede Pflicht-Unterlage wird hochgeladen
+oder begründet als „gibt es nicht“ markiert. Ist das Modell schon im System (z. B. zweiter
+LTM 1090-4.2), lässt sich die vorhandene Fassung übernehmen, wenn sie zur Seriennummer passt –
+sonst wird eine **fahrzeugeigene Fassung** (`schaltplan-1071`) eingelesen, die nur dieses Fahrzeug
+nutzt. Fehlt etwas, kommt jeden Morgen ab 7 Uhr eine Erinnerung (Posteingang und Telegram).
+
+Die Aufbereitung läuft im Hintergrund, eine Datei nach der anderen, und übersteht Neustarts:
+- alle PDFs: Seitentext für Volltextsuche und Anzeige (`kb_pages`); eingescannte PDFs per
+  Texterkennung (Tesseract, deutsch);
+- Schaltplan (Liebherr-E-Plan): Blattkennung je Seite aus dem Plankopf („O-52“, „U-12“; Zeichnung
+  `…-920.…` = Unterwagen), Kennzeichen, Pins, Leitungen, Sicherungen (`scripts/schaltplan-index.py`);
+- BMK-Liste: Bauteile mit Bereich, Gruppe, Beschreibung und LSB-Adresse (`scripts/bmk-index.py`);
+- LICCON-Fehlercodeliste: Code, Kurztext, Reaktion, Behebung, Stecker, Blatt, LSB-Teilnehmer
+  (`scripts/fehlercodeliste-index.py`);
+- Fahrzeugschein: als Dokument in die Fahrzeugakte (Fotos werden zu PDF).
+
+Eingelesene Fehlercodes und Bauteile tragen ihre Herkunft in `source`; erneutes Hochladen ersetzt
+nur diese Einträge. Das Modell eines Fahrzeugs steht in `vehicles.kb_model` (Vorschlag aus der
+Bezeichnung, z. B. „Liebherr LTM 1070-4.2“ → `LTM1070-4.2`, änderbar bis zum ersten Einlesen).
+
+Werkzeuge: `poppler-utils`, `tesseract-ocr` + `tesseract-ocr-deu` (Systempakete) und PyMuPDF.
+PyMuPDF richtet `npm run werkzeuge` ohne Root-Rechte in `.venv` im Projektordner ein
+(oder `PYTHON_BIN` auf ein Python mit PyMuPDF setzen). Die Leser sind an den vorhandenen
+Liebherr-Unterlagen geprüft (alle Blattkennungen, Fehlercodes und Messpunkte stimmen mit dem
+Bestand überein).
 
 **QR-Aufkleber** (Verwaltung → Fahrzeuge → „QR-Aufkleber drucken“)
 - A4-Raster 3 × 5 (ca. 63 × 55 mm), filterbar nach Typ, mehrere Stück je Fahrzeug möglich.
@@ -624,6 +661,7 @@ sudo docker compose start app
 | `ARCHIVE_DIR` | `DATA_DIR/archiv` | eigene Ablage für Handbücher, Schaltpläne, Fahrzeugdokumente |
 | `TELEGRAM_BOT_TOKEN` | leer | Telegram-Benachrichtigung (leer = aus) |
 | `DISPO_EMAIL` | leer | Empfänger im „Mail an die Dispo“-Link |
+| `PYTHON_BIN` | `.venv/bin/python`, sonst `python3` | Python mit PyMuPDF für das Einlesen neuer Fahrzeuge |
 | `ANTHROPIC_API_KEY` | leer | KI-Reparaturvorschlag (leer = aus) |
 | `AI_MODEL` | `claude-opus-5-5` | Modell für den Vorschlag; `AI_ENABLED=false` schaltet trotz Schlüssel ab |
 
