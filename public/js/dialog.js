@@ -5,7 +5,7 @@ import { html, setHtml } from './util.js';
  * Formular-Dialog. onSubmit(formData, form) darf einen Fehler werfen –
  * die Meldung wird im Dialog angezeigt. Ergebnis: Rückgabewert von onSubmit, sonst null.
  */
-export function formDialog({ title, content, okLabel = 'Speichern', danger = false, wide = false, onSubmit }) {
+export function formDialog({ title, content, okLabel = 'Speichern', cancelLabel = 'Abbrechen', closeLabel = 'Schließen', danger = false, wide = false, onSubmit }) {
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
     dlg.className = wide ? 'dlg dlg-wide' : 'dlg';
@@ -13,14 +13,14 @@ export function formDialog({ title, content, okLabel = 'Speichern', danger = fal
       <form class="dlg-form" novalidate>
         <header class="dlg-head">
           <h2>${title}</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen">×</button>
+          <button type="button" class="icon-btn" data-close aria-label="${closeLabel}">×</button>
         </header>
         <div class="dlg-body">
           ${content}
           <p class="form-error" role="alert" hidden></p>
         </div>
         <footer class="dlg-foot">
-          <button type="button" class="btn" data-close>Abbrechen</button>
+          <button type="button" class="btn" data-close>${cancelLabel}</button>
           <button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${okLabel}</button>
         </footer>
       </form>`);

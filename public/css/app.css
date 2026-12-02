@@ -787,3 +787,7 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .ob-avail { background: var(--blue-bg); padding: .35rem .55rem; border-radius: 6px; }
 .ob-running { color: var(--primary); }
 .badge-gray { background: var(--surface-2); color: var(--muted); }
+
+/* ---------- Sprachauswahl auf der Melde-Seite (oben rechts) */
+.report-head { flex-wrap: nowrap; align-items: center; }
+.lang-select select { width: auto; min-width: 0; padding: .35rem .5rem; font-size: .95rem; }

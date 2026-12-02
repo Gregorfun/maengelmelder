@@ -88,7 +88,26 @@ export async function canScanQr() {
  * (öffnet die Kamera-App, funktioniert auch ohne HTTPS). Zusätzlich Eingabe der Fahrzeugnummer.
  * Liefert den QR-Inhalt bzw. die eingegebene Nummer oder null.
  */
-export function scanQr({ title = 'Fahrzeug-QR-Code scannen' } = {}) {
+const QR_TEXTS = {
+  title: 'Fahrzeug-QR-Code scannen',
+  ok: 'Übernehmen',
+  cancel: 'Abbrechen',
+  close: 'Schließen',
+  live: 'Kamera auf den QR-Aufkleber am Fahrzeug richten.',
+  photoHint: 'Foto vom QR-Aufkleber aufnehmen – die Erkennung läuft danach automatisch.',
+  photo: 'Foto vom QR-Code',
+  manual: 'oder Kennzeichen / ID-Nr. eingeben',
+  manualPh: 'z. B. SO-FB 4004 oder 1036',
+  manualErr: 'QR-Code scannen oder Kennzeichen / ID-Nr. eingeben.',
+  reading: 'Foto wird ausgewertet …',
+  none: 'Kein QR-Code erkannt. Bitte näher heran und scharf fotografieren – oder Kennzeichen / ID-Nr. eingeben.',
+  photoFail: 'Foto konnte nicht gelesen werden:',
+  camFail: null, // null = deutsche Meldung mit Fehlergrund
+};
+
+/** texts: Beschriftungen in anderer Sprache (Melde-Seite), siehe QR_TEXTS. */
+export function scanQr({ title, texts = {} } = {}) {
+  const tx = { ...QR_TEXTS, ...texts, ...(title ? { title } : {}) };
   const live = Boolean(navigator.mediaDevices?.getUserMedia) && window.isSecureContext;
   let stream;
   let stop = false;
@@ -96,20 +115,22 @@ export function scanQr({ title = 'Fahrzeug-QR-Code scannen' } = {}) {
   const canvas = document.createElement('canvas');
 
   const dialog = formDialog({
-    title,
-    okLabel: 'Übernehmen',
+    title: tx.title,
+    okLabel: tx.ok,
+    cancelLabel: tx.cancel,
+    closeLabel: tx.close,
     content: html`<div class="scanner">
       ${live ? html`<video playsinline muted autoplay></video>` : ''}
-      <p class="muted small scan-hint">${live ? 'Kamera auf den QR-Aufkleber am Fahrzeug richten.' : 'Foto vom QR-Aufkleber aufnehmen – die Erkennung läuft danach automatisch.'}</p>
+      <p class="muted small scan-hint">${live ? tx.live : tx.photoHint}</p>
       <label class="btn btn-lg btn-block ${live ? '' : 'btn-primary'}">
-        <input class="visually-hidden" type="file" accept="image/*" capture="environment" data-qr-photo>📷 Foto vom QR-Code
+        <input class="visually-hidden" type="file" accept="image/*" capture="environment" data-qr-photo>📷 ${tx.photo}
       </label>
-      <label class="field"><span>oder Kennzeichen / ID-Nr. eingeben</span>
-        <input name="manual" maxlength="40" autocapitalize="characters" autocomplete="off" placeholder="z. B. SO-FB 4004 oder 1036"></label>
+      <label class="field"><span>${tx.manual}</span>
+        <input name="manual" maxlength="40" autocapitalize="characters" autocomplete="off" placeholder="${tx.manualPh}"></label>
     </div>`,
     onSubmit: (fd) => {
       const v = String(fd.get('manual') || '').trim();
-      if (!v) throw new Error('QR-Code scannen oder Kennzeichen / ID-Nr. eingeben.');
+      if (!v) throw new Error(tx.manualErr);
       return v;
     },
   });
@@ -124,15 +145,15 @@ export function scanQr({ title = 'Fahrzeug-QR-Code scannen' } = {}) {
   dlg.querySelector('[data-qr-photo]').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    hint.textContent = 'Foto wird ausgewertet …';
+    hint.textContent = tx.reading;
     try {
       const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
       const value = await decode(bmp, canvas, await nativeDetector());
       bmp.close?.();
       if (value) finish(value);
-      else hint.textContent = 'Kein QR-Code erkannt. Bitte näher heran und scharf fotografieren – oder Kennzeichen / ID-Nr. eingeben.';
+      else hint.textContent = tx.none;
     } catch (err) {
-      hint.textContent = `Foto konnte nicht gelesen werden: ${err.message || err}`;
+      hint.textContent = `${tx.photoFail} ${err.message || err}`;
     }
   });
 
@@ -152,7 +173,7 @@ export function scanQr({ title = 'Fahrzeug-QR-Code scannen' } = {}) {
         }
       } catch (err) {
         video.hidden = true;
-        hint.textContent = `Kamera nicht verfügbar (${err.name === 'NotAllowedError' ? 'Zugriff verweigert' : err.message || err}). Bitte „Foto vom QR-Code“ nutzen oder Kennzeichen / ID-Nr. eingeben.`;
+        hint.textContent = tx.camFail || `Kamera nicht verfügbar (${err.name === 'NotAllowedError' ? 'Zugriff verweigert' : err.message || err}). Bitte „Foto vom QR-Code“ nutzen oder Kennzeichen / ID-Nr. eingeben.`;
       }
     })();
   }

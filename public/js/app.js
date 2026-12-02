@@ -221,6 +221,7 @@ async function unmountCurrent() {
 
 async function render() {
   const route = parseRoute();
+  document.documentElement.lang = 'de'; // nur die Melde-Seite stellt eine andere Sprache ein
 
   if (!state.user) {
     await unmountCurrent();
