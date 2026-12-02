@@ -36,6 +36,7 @@ function classLabel(h) {
 export function errorHelpCard(e, { act = 'data-action', checks = null, disabled = false } = {}) {
   const h = e.help;
   const mp = e.measuring_point;
+  const lsb = e.lsb;
   const btn = (action, id, label) => html`<button type="button" class="btn btn-sm" ${act}="${action}" data-id="${id}">${label}</button>`;
   const cls = classLabel(h);
   const exp = e.experience;
@@ -47,13 +48,21 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
     <dl class="kv small">
       ${h.reaction ? html`<dt>Auswirkung</dt><dd>${h.reaction}</dd>` : ''}
       ${h.spn != null ? html`<dt>SAE J1939</dt><dd>SPN ${h.spn} · FMI ${h.fmi}${h.fmi_text ? html` – ${h.fmi_text}` : ''}</dd>` : ''}
-      ${mp ? html`<dt>Messpunkt</dt><dd>Bauteil <strong>${mp.component}</strong>, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
+      ${mp ? html`<dt>${lsb ? 'Meldet (Busanschluss)' : 'Messpunkt'}</dt><dd>${lsb ? 'Steuergerät' : 'Bauteil'} <strong>${mp.component}</strong>, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
         : h.location ? html`<dt>Steuergerät / Ort</dt><dd class="mono">${h.location}</dd>` : ''}
       ${e.connector ? html`<dt>Stecker</dt><dd>${e.connector}</dd>` : ''}
       ${e.sheet ? html`<dt>Schaltplan-Blatt</dt><dd>${e.sheet}</dd>` : ''}
-      ${e.lsb_address ? html`<dt>LSB-Adresse</dt><dd>${e.lsb_address}</dd>` : ''}
+      ${e.lsb_address && !lsb ? html`<dt>LSB-Adresse</dt><dd>${e.lsb_address}</dd>` : ''}
       ${h.service_ref ? html`<dt>Servicenummer</dt><dd class="mono">${h.service_ref}</dd>` : ''}
     </dl>
+
+    ${lsb ? html`<div class="hilfe-bauteil">
+      <h4>🎯 Betroffener LSB-Teilnehmer: ${lsb.label}</h4>
+      ${lsb.components.length ? html`<ul class="plain">${lsb.components.map((c) => html`<li><strong class="mono">${c.bmk}</strong> ${c.name}
+        <span class="small muted">${[c.area, c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon === 'oberwagen' ? 'Oberwagen' : '', c.optional ? 'Sonderausstattung' : ''].filter(Boolean).join(' · ')}</span></li>`)}</ul>`
+        : html`<p class="small">In der BMK-Liste von ${e.model} steht unter ${lsb.label} kein Bauteil (oft Sonderausstattung oder ein anderer Ausbaustand).</p>`}
+      ${mp ? html`<p class="small muted">Stecker ${mp.component}.${mp.connector}${mp.pin ? html`:${mp.pin}` : ''} ist nur der Busanschluss am meldenden Steuergerät – das Schadteil ist der Teilnehmer oben oder die Busleitung dorthin.</p>` : ''}
+    </div>` : ''}
 
     ${exp?.causes?.length ? html`<div class="hilfe-erfahrung">
       <h4>🧰 Erfahrung der Werkstatt (${exp.total} ${exp.total === 1 ? 'Auftrag' : 'Aufträge'})</h4>

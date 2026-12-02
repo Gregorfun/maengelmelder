@@ -9,7 +9,9 @@ import { readConfig } from '../server/config.js';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/app.js';
 import { createUser } from '../server/services.js';
-import { helpFor, parseErrorText, readable, remedySteps } from '../server/repair-help.js';
+import {
+  componentLsbAddresses, errorDetails, helpFor, lsbParticipant, parseErrorText, readable, remedySteps,
+} from '../server/repair-help.js';
 
 describe('Herstellertext zerlegen', () => {
   test('Auswirkung, Abhilfe mit Servicenummer, Steuergerät und Klasse', () => {
@@ -200,5 +202,41 @@ describe('Reparaturhilfe im Auftrag', () => {
 
   test('Fahrer sehen die Fahrzeugakte nicht', async () => {
     assert.equal((await req('f1', 'GET', `/api/vehicles/${vid}/kb/errors?q=${CODE}`)).status, 403);
+  });
+});
+
+describe('LSB-Teilnehmer und BMK-Liste', () => {
+  test('Busbuchstabe im Fehlertext → Busnummer der BMK-Liste (A = 1, B = 2 …)', () => {
+    assert.deepEqual(lsbParticipant('LSB-BSE1: LSBA Teilnehmer Adr. 15 besitzt Softwareversion'), { bus: 'A', bus_no: 1, address: 15 });
+    assert.deepEqual(lsbParticipant('LSB-BTB1: LSBB Teilnehmer Adr. 19 meldet sich nicht'), { bus: 'B', bus_no: 2, address: 19 });
+    assert.equal(lsbParticipant('LSBM Teilnehmer Adr. 0 meldet Fehler').bus_no, null);
+    assert.equal(lsbParticipant('LSB-EA 4: Digitaleingang E0.1 Kurzschluss'), null);
+  });
+
+  test('Adressen einer BMK-Zeile, auch zweite Adresse aus der Beschreibung', () => {
+    assert.deepEqual(componentLsbAddresses({ lsb_address: '7 22', description: 'Druckgeber 1 Wippzylinder\nLSB Adr\n7 22' }), [[7, 22]]);
+    assert.deepEqual(componentLsbAddresses({ lsb_address: '4 11', description: 'Meisterschalter\nAMS2 links\nLSB Adr\n4 11\n8 11' }), [[4, 11], [8, 11]]);
+    assert.deepEqual(componentLsbAddresses({ lsb_address: '3 2 10', description: 'LSB-UEA1-Modul\nLSB Adr CAN\n3 2 10' }), [[3, 2]]);
+  });
+
+  test('Karte nennt den Teilnehmer aus der BMK-Liste, nicht den Busanschluss', () => {
+    db.prepare(`INSERT INTO kb_components (crane_model, wagon, bmk, area, description, lsb_address) VALUES
+      ('LTM1090-4.2', 'oberwagen', 'B521', 'Kranhydraulik', 'Druckgeber 1 Wippzylinder\nLSB Adr\n7 22\nLTM 1090-4.2 from 040101', '7 22'),
+      ('LTM1090-4.2', 'oberwagen', 'B521', NULL, 'Pressure sensor 1 luffing cylinder\nLSB Adr\n7 22', '7 22'),
+      ('LTM1090-4.2', 'oberwagen', 'E300', 'Krankabine', 'LMB- WarnleuchteS304 RFID (Transponderleser), Überbrückung LMB Notbetrieb\nLSB Adr\n2 24', '2 24')`).run();
+    const e = {
+      id: 1, crane_model: 'LTM1090-4.2', code: '1A7D60',
+      short_text: 'LSB-BSE1: LSBG Teilnehmer Adr. 22 meldet sich nicht am Bus',
+      long_text: 'Eintrag in Fehlerspeicher\nVerbindung pruefen, wenn Verbindung ok dann Geber tauschen\nA361.X5:11 O-53.A6 E 2',
+    };
+    const d = errorDetails(db, e);
+    assert.equal(d.lsb.label, 'LSB7 Adr. 22');
+    assert.deepEqual(d.lsb.components.map((c) => [c.bmk, c.name, c.area]), [['B521', 'Druckgeber 1 Wippzylinder', 'Kranhydraulik']]);
+    assert.equal(d.measuring_point.component, 'A361');
+    // zusammengerutschte Spalten: die Adresse gehört zum zweiten Kennzeichen
+    const r = errorDetails(db, { ...e, short_text: 'LSB-BSE1: LSBB Teilnehmer Adr. 24 meldet sich nicht' });
+    assert.deepEqual(r.lsb.components.map((c) => [c.bmk, c.name]), [['S304', 'RFID (Transponderleser), Überbrückung LMB Notbetrieb']]);
+    // unbelegte Adresse: Teilnehmer bekannt, aber kein Bauteil
+    assert.deepEqual(errorDetails(db, { ...e, short_text: 'LSBA Teilnehmer Adr. 30 meldet sich nicht' }).lsb.components, []);
   });
 });

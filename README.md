@@ -428,6 +428,10 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   „Fehler danach weg?“. Beim nächsten Auftrag mit demselben Code und Kranmodell steht oben auf der Karte z. B.
   „Stecker am Geber korrodiert – 3×, 3× danach behoben“. Dazu Einträge der Reparaturhistorie, die den Code nennen.
 - **Handbuchseiten:** Stichwortsuche im Diagnosehandbuch und in den LICCON-Test-/Einstellprogrammen des Modells.
+- **LSB-Teilnehmer aus der BMK-Liste:** Meldet ein Steuergerät einen Busteilnehmer („LSBC Teilnehmer Adr. 30“),
+  sucht die Karte in der BMK-Liste des Modells das Bauteil mit dieser Adresse (Buchstabe → Busnummer: LSBA = LSB1,
+  LSBB = LSB2 …) und zeigt es als betroffenes Bauteil, z. B. „N901 Längengeber Telezylinder“. Stecker/Pin im
+  Fehlertext (z. B. `A361.X4:11`) sind dann nur der Busanschluss am meldenden Steuergerät.
 
 Die Prüfabläufe ersetzen keine Herstellervorgaben; Sicherheitseinrichtungen werden in keinem Schritt überbrückt.
 

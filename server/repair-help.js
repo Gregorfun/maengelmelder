@@ -452,9 +452,102 @@ function trainingDocsFor(shortText) {
   return TRAINING_DOCS.filter((d) => !d.topic || d.topic.test(shortText || '')).map((d) => d.document);
 }
 
+/* ------------------------------------------------------------------ LSB-Teilnehmer → BMK */
+
+// Fehlertexte nennen den Bus mit Buchstaben („LSBB Teilnehmer Adr. 19“), die BMK-Liste mit
+// Nummer („LSB Adr 2 19“): A = 1, B = 2 … H = 8. Stecker und Pin im Fehlertext gehören zum
+// meldenden Steuergerät (Busanschluss), nicht zum Teilnehmer, der den Fehler hat.
+const LSB_PARTICIPANT_RE = /\bLSB([A-Z])\s+Teilnehmer\s+Adr\.?\s*(\d{1,2})\b/;
+const LSB_BUSES = 'ABCDEFGH';
+
+/** LSB-Teilnehmer aus dem Kurztext: { bus: 'B', bus_no: 2, address: 19 } oder null. */
+export function lsbParticipant(shortText) {
+  const m = LSB_PARTICIPANT_RE.exec(shortText || '');
+  if (!m) return null;
+  const i = LSB_BUSES.indexOf(m[1]);
+  return { bus: m[1], bus_no: i >= 0 ? i + 1 : null, address: Number(m[2]) };
+}
+
+/** Adressen einer BMK-Zeile als [[Bus, Adresse], …] – manche Bauteile hängen an zwei Bussen. */
+export function componentLsbAddresses(c) {
+  const out = [];
+  const add = (bus, adr) => {
+    if (bus >= 1 && bus <= 8 && adr >= 0 && adr <= 31 && !out.some(([b, a]) => b === bus && a === adr)) out.push([bus, adr]);
+  };
+  const first = /^\s*(\d{1,2})\s+(\d{1,2})\b/.exec(c.lsb_address || '');
+  if (first) add(Number(first[1]), Number(first[2]));
+  // weitere Paare stehen in der Beschreibung in den Zeilen nach „LSB Adr“
+  const lines = String(c.description || '').split('\n').map((l) => l.trim());
+  const at = lines.findIndex((l) => /^LSB Adr$/i.test(l));
+  if (at >= 0) {
+    for (const l of lines.slice(at + 1)) {
+      const m = /^(\d{1,2})\s+(\d{1,2})$/.exec(l);
+      if (!m) break;
+      add(Number(m[1]), Number(m[2]));
+    }
+  }
+  return out;
+}
+
+/** Bezeichnung eines LSB-Teilnehmers aus der BMK-Beschreibung (alle Zeilen vor „LSB Adr“). */
+function lsbPartName(c) {
+  const lines = [];
+  for (const line of String(c.description || '').split('\n')) {
+    const l = line.trim();
+    if (/^LSB Adr/i.test(l) || /^Hinweis$/i.test(l) || /^LT[MCF]\s?\d/.test(l)) break;
+    if (l) lines.push(l);
+  }
+  // getrennte Wörter wieder zusammensetzen („Bedien- und Kontrollein-“ + „heit“)
+  let name = lines.join(' ').replace(/(\p{Ll})- (\p{Ll})/gu, '$1$2').trim();
+  // manche Listen haben Punkte statt Leerzeichen („Näherungsschalter.für.Endanschlag“)
+  if (/\p{L}\.\p{L}/u.test(name) && (name.match(/[\p{L},]\.(?=[\p{L}\s]|$)/gu) || []).length >= 3) {
+    name = name.replace(/([\p{L},])\.(?=[\p{L}\s]|$)/gu, '$1 ');
+  }
+  return name.replace(/\s+/g, ' ').trim() || componentName(c);
+}
+
+// Beim PDF-Import sind Spalten manchmal zusammengerutscht: In der Beschreibung steht dann ein
+// zweites Kennzeichen („LMB-Warnleuchte S304 RFID …“), und die LSB-Adresse gehört zu diesem.
+const EMBEDDED_BMK_RE = /(?:^|[\s\p{Ll}])([A-Z]\d{2,4})\*?(?=\s)/u;
+
+function lsbEntry(c) {
+  const own = c.bmk.replace(/\*$/, '');
+  const name = lsbPartName(c);
+  const m = EMBEDDED_BMK_RE.exec(name);
+  if (m && m[1] !== own) {
+    const rest = name.slice(m.index + m[0].length).replace(/^\*?\s*(?:[A-Z]\d{2,4}\*?\s+)*/, '');
+    const next = rest.search(/\b[A-Z]\d{2,4}\*?\s/);
+    const partName = (next > 0 ? rest.slice(0, next) : rest).trim();
+    if (partName) return { bmk: m[1], name: partName, optional: /^\S+\*/.test(name.slice(m.index).trim()) };
+  }
+  return { bmk: own, name, optional: c.bmk.endsWith('*') };
+}
+
+/** BMK-Bauteile mit dieser LSB-Adresse im Kranmodell. */
+export function lsbComponents(db, model, participant) {
+  if (!participant?.bus_no) return [];
+  const rows = db.prepare(`SELECT id, bmk, wagon, area, group_name, title, description, lsb_address FROM kb_components
+    WHERE crane_model = ? AND lsb_address IS NOT NULL ORDER BY area IS NULL, id`).all(model);
+  const seen = new Set();
+  const out = [];
+  for (const c of rows) {
+    if (!componentLsbAddresses(c).some(([b, a]) => b === participant.bus_no && a === participant.address)) continue;
+    const { bmk, name, optional } = lsbEntry(c);
+    if (seen.has(bmk)) continue; // gleiche Liste auch auf Englisch/Französisch
+    seen.add(bmk);
+    out.push({ id: c.id, bmk, name, wagon: c.wagon, area: c.area, group: c.group_name, optional });
+  }
+  return out;
+}
+
 /** Bauteile, Messpunkt und Schaltplan-Blatt zu einem Herstellereintrag (wie in der Fahrzeugakte). */
 export function errorDetails(db, e, schematic = null) {
   const point = measuringPoint(e.long_text);
+  const participant = lsbParticipant(e.short_text);
+  const lsb = participant
+    ? { ...participant, label: participant.bus_no ? `LSB${participant.bus_no} Adr. ${participant.address}` : `LSB${participant.bus} Adr. ${participant.address}`,
+      components: lsbComponents(db, e.crane_model, participant) }
+    : null;
   const refs = bmkRefs(`${e.short_text || ''} ${e.long_text || ''}`);
   const cond = [];
   const params = [e.crane_model];
@@ -478,7 +571,7 @@ export function errorDetails(db, e, schematic = null) {
   return {
     id: e.id, model: e.crane_model, code: e.code, short_text: e.short_text, long_text: e.long_text,
     connector: e.connector, sheet: e.sheet, lsb_address: e.lsb_address,
-    measuring_point: point, diagram_page_id: diagram,
+    measuring_point: point, diagram_page_id: diagram, lsb,
     components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area })),
   };
 }
