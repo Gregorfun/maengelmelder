@@ -791,3 +791,7 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 /* ---------- Sprachauswahl auf der Melde-Seite (oben rechts) */
 .report-head { flex-wrap: nowrap; align-items: center; }
 .lang-select select { width: auto; min-width: 0; padding: .35rem .5rem; font-size: .95rem; }
+
+/* Gefilterte Tabellenzeilen (Fahrzeugsuche) auch in der Handy-Ansicht ausblenden */
+table.data tr[hidden] { display: none !important; }
+#vehicle-q { flex: 1 1 260px; width: auto; }

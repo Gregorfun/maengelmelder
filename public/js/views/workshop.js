@@ -6,7 +6,7 @@ import {
 } from '../components.js';
 import { confirmDialog, formDialog, promptDialog } from '../dialog.js';
 import {
-  $, debounce, fmtAgo, fmtDateTime, fmtNum, fmtTime, fmtYmd, html, setHtml, store, toast,
+  $, $$, debounce, fmtAgo, fmtDateTime, fmtNum, fmtTime, fmtYmd, html, setHtml, store, toast,
 } from '../util.js';
 import { openOrderPanel } from './order-panel.js';
 import { renderTraining } from './training.js';
@@ -19,6 +19,11 @@ const TABS = [
   { key: 'archiv', label: 'Archiv' },
   { key: 'schulung', label: 'Schulung' },
 ];
+
+// Vergleichsform für die Fahrzeugsuche: „SO-FB 1012“ = „sofb1012“
+const squash = (x) => String(x ?? '').toLowerCase().replace(/[^0-9a-zäöüß]/g, '');
+// ID-Nr. ohne führende Nullen: „4“ findet „004“
+const bareNr = (x) => squash(x).replace(/^0+(?=.)/, '');
 
 /* ---------- Ton bei kritischen Meldungen (Web Audio, keine Datei nötig) */
 let audioCtx = null;
@@ -51,6 +56,7 @@ export async function mount(root, route, ctx) {
   let dash = null;
   let showInactive = false;
   let archiveQuery = '';
+  let vehicleQuery = '';
   let archiveOffset = 0;
   let timer = null;
   let soundOn = store.get('mm_sound') === '1';
@@ -280,14 +286,20 @@ export async function mount(root, route, ctx) {
   }
 
   function renderVehicles(vehicles) {
+    const input = $('#vehicle-q', root);
+    const hadFocus = document.activeElement === input;
     setHtml(body, html`
-      <div class="toolbar">
+      <form class="toolbar" data-form="vehicles" role="search">
+        <input type="search" id="vehicle-q" name="q" value="${vehicleQuery}" placeholder="🔍 ID-Nr., Kennzeichen, Typ …" title="Fahrzeug suchen: ID-Nr., Kennzeichen oder Bezeichnung – Enter öffnet die Fahrzeugakte"
+          aria-label="Fahrzeug suchen" autocomplete="off" enterkeyhint="search">
+        <span class="muted small" id="vehicle-count"></span>
         <label class="check"><input type="checkbox" data-action="toggle-inactive" ${showInactive ? html`checked` : ''}> Inaktive Fahrzeuge anzeigen</label>
-      </div>
+      </form>
       ${vehicles.length === 0 ? html`<div class="card empty"><p>Keine Fahrzeuge angelegt.</p></div>` : html`
       <div class="table-wrap"><table class="data responsive">
         <thead><tr><th>Nr.</th><th>Bezeichnung</th><th>Kennzeichen</th><th>Typ</th><th>Standort</th><th>Status</th><th class="right">Offene Mängel</th><th>Offener Auftrag</th></tr></thead>
-        <tbody>${vehicles.map((v) => html`<tr class="clickable ${v.active ? '' : 'inactive'}" data-action="open-file" data-id="${v.id}" title="Fahrzeugakte öffnen">
+        <tbody>${vehicles.map((v, i) => html`<tr data-i="${i}" class="clickable ${v.active ? '' : 'inactive'}" data-action="open-file" data-id="${v.id}" title="Fahrzeugakte öffnen"
+          data-nr="${bareNr(v.number)}" data-search="${squash(`${v.number} ${v.plate} ${v.name} ${v.location}`)}">
           <td data-label="Nr."><strong>${v.number}</strong></td>
           <td data-label="Bezeichnung">${v.name}${v.active ? '' : html` <span class="badge">inaktiv</span>`}</td>
           <td data-label="Kennzeichen">${v.plate || '–'}</td>
@@ -300,7 +312,47 @@ export async function mount(root, route, ctx) {
             : '–'}</td>
         </tr>`)}</tbody>
       </table></div>`}
+      <div class="card empty" id="vehicle-none" hidden><p>Kein Fahrzeug passt zur Suche.</p></div>
       <p class="muted small">Status: ${VEHICLE_STATUS.map((s) => s.label).join(' / ')} – berechnet aus offenen Meldungen.</p>`);
+    filterVehicles();
+    if (hadFocus) {
+      const el = $('#vehicle-q', root);
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }
+
+  /** Fahrzeugliste filtern, ohne neu zu laden (bleibt auch bei der automatischen Aktualisierung stehen). */
+  function filterVehicles() {
+    const q = squash(vehicleQuery);
+    const nr = bareNr(vehicleQuery);
+    const rows = $$('tr[data-search]', body);
+    let shown = 0;
+    for (const tr of rows) {
+      const hit = !q || tr.dataset.search.includes(q) || tr.dataset.nr === nr;
+      tr.hidden = !hit;
+      if (hit) shown++;
+    }
+    // Fahrzeug mit genau dieser ID-Nr. zuerst, sonst die ursprüngliche Reihenfolge
+    const tbody = rows[0]?.parentElement;
+    if (tbody) {
+      const sorted = [...rows].sort((a, b) => (q && b.dataset.nr === nr) - (q && a.dataset.nr === nr) || a.dataset.i - b.dataset.i);
+      tbody.append(...sorted);
+    }
+    const count = $('#vehicle-count', root);
+    if (count) count.textContent = q ? `${shown} von ${rows.length}` : '';
+    const none = $('#vehicle-none', root);
+    if (none) none.hidden = !(q && rows.length && !shown);
+  }
+
+  /** Enter: Fahrzeug mit genau dieser ID-Nr. (oder der einzige Treffer) → Fahrzeugakte öffnen. */
+  function openVehicleFromSearch() {
+    if (!squash(vehicleQuery)) return;
+    const rows = $$('tr[data-search]', body);
+    const exact = rows.find((tr) => tr.dataset.nr === bareNr(vehicleQuery));
+    const visible = rows.filter((tr) => !tr.hidden);
+    const target = exact || (visible.length === 1 ? visible[0] : null);
+    if (target) location.hash = `#/fahrzeug/${target.dataset.id}`;
   }
 
   function renderArchive({ orders, has_more: hasMore }) {
@@ -483,8 +535,17 @@ export async function mount(root, route, ctx) {
   }, 400);
   root.addEventListener('input', (e) => {
     if (e.target.id === 'archive-q') searchArchive(e.target.value.trim());
+    if (e.target.id === 'vehicle-q') {
+      vehicleQuery = e.target.value;
+      filterVehicles();
+    }
   });
   root.addEventListener('submit', (e) => {
+    if (e.target.dataset.form === 'vehicles') {
+      e.preventDefault();
+      openVehicleFromSearch();
+      return;
+    }
     if (e.target.dataset.form !== 'archive') return;
     e.preventDefault();
     archiveQuery = e.target.q.value.trim();
