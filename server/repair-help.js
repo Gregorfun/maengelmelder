@@ -689,7 +689,14 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
     measuring_point: point ? { ...point, bmk_page: bmkPage(point.component) } : null, diagram_page_id: diagram, lsb, trace, fuses,
     diagram_sheet: diagramByWord?.sheet_key ?? null, diagram_by_word: Boolean(diagramByWord),
     error_list_page: errorListPage(db, e.crane_model, e.code, errorListDocuments(docs, e.crane_model)),
-    components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
+    components: [
+      ...components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
+      // Kennzeichen aus dem Fehlertext, die nicht in der Kran-BMK-Liste stehen, aber in einer anderen BMK-Liste
+      // (z. B. Motorbauteile B713/Y731 in der Motor-BMK) – als Link auf deren Seite
+      ...refs.filter((r) => !components.some((c) => c.bmk.replace(/\*$/, '') === r) && r !== point?.component)
+        .map((r) => ({ bmk: r, page: bmkPage(r) })).filter((x) => x.page)
+        .map((x) => ({ id: null, bmk: x.bmk, name: '', wagon: null, area: null, bmk_page: x.page })),
+    ].slice(0, 8),
   };
 }
 

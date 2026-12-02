@@ -239,3 +239,16 @@ describe('Original-Fehlercodeliste', () => {
     assert.equal(c.error_list_page.title, 'LICCON Fehlercodeliste (Original)');
   });
 });
+
+describe('Bauteile aus anderen BMK-Listen (Motor)', () => {
+  test('Kennzeichen aus dem Fehlertext, das nur in der Motor-BMK steht, wird verlinkt', async () => {
+    const { replaceDocument } = await import('../scripts/handbuch-import.js');
+    replaceDocument(db, M, 'bauteilliste-motor', 'BMK-Liste Motoren', ['Inhalt', 'B713 Drucksensor Ladeluft']);
+    const e = { id: 9, crane_model: M, code: '8C1385', short_text: 'Motor Oberwagen: Ladeluftdruck',
+      long_text: 'Motor Reduzierung 50%\nVerkabelung zwischen Steuergeraet und Komponente ueberpruefen - B713\nA750 E 1' };
+    const c = errorCard(db, e);
+    const b = c.components.find((x) => x.bmk === 'B713');
+    assert.equal(b.bmk_page.page_no, 2);
+    assert.equal(b.bmk_page.title, 'BMK-Liste Motoren');
+  });
+});
