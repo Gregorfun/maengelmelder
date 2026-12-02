@@ -494,7 +494,7 @@ async function mountFile(root, route, ctx, vehicleId) {
         <input type="search" name="q" value="${state.docQ}" placeholder="Volltextsuche in Handbüchern (z. B. Abstützung Druck)" aria-label="Handbücher durchsuchen">
         <select name="doc" aria-label="Dokument">
           <option value="">alle Dokumente</option>
-          ${documents.filter((d) => !d.document.startsWith('bauteilliste')).map((d) => html`<option value="${d.model}/${d.document}" ${state.docScope === `${d.model}/${d.document}` ? html`selected` : ''}>${d.title}${d.training ? ' (Schulung)' : ''}</option>`)}
+          ${documents.filter((d) => !d.document.startsWith('bauteilliste')).map((d) => html`<option value="${d.model}/${d.document}" ${state.docScope === `${d.model}/${d.document}` ? html`selected` : ''}>${d.title}</option>`)}
         </select>
         <button class="btn" type="submit">Suchen</button>
       </form>
@@ -506,7 +506,7 @@ async function mountFile(root, route, ctx, vehicleId) {
       <h2 class="section-title">Dokumente</h2>
       <div class="doc-grid">${manuals.map((d) => html`<div class="card doc-card">
         <strong>${d.title}</strong>
-        <span class="muted small">${d.training ? 'Schulung' : d.model} · ${d.pages} Seiten</span>
+        <span class="muted small">${d.model} · ${d.pages} Seiten</span>
         <div class="row">
           <button class="btn btn-sm" data-action="doc-start" data-doc="${d.model}/${d.document}">Durchsuchen</button>
           <button class="btn btn-sm" data-action="page" data-id="${d.first_page_id}">Seite 1</button>

@@ -243,8 +243,8 @@ export function modelsForVehicle(vehicle, models) {
  * (z. B. „schaltplan-1003“) gehört nur zu diesem Fahrzeug und ersetzt das allgemeine.
  */
 export function documentsForVehicle(db, vehicle, models) {
-  // Schulungsunterlagen (Liebherr LICCON, SCR, Allison …) nur bei Kranen anbieten
-  const all = vehicle.type === 'kran' ? [...models, 'Schulung'] : [...models];
+  // Schulungsunterlagen (Liebherr LICCON, SCR, Allison …) haben eine eigene Rubrik („Schulung“, siehe trainingDocuments)
+  const all = [...models];
   if (!all.length) return [];
   const list = db.prepare(`
     SELECT crane_model AS model, document, document_title AS title, COUNT(*) AS pages, COUNT(sheet_key) AS sheets
@@ -303,4 +303,27 @@ export function componentName(c) {
 export function sheetTitle(text) {
   const first = String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
   return first.length > 140 ? `${first.slice(0, 137)}…` : first;
+}
+
+/** Hersteller einer Schulungsunterlage (für die Gliederung der Rubrik „Schulung“). */
+export function trainingMaker(document, title) {
+  const t = `${document} ${title}`;
+  if (/allison/i.test(t)) return 'Allison';
+  if (/liebherr|liccon|lwe|wegfahrsperre/i.test(t)) return 'Liebherr';
+  return 'Allgemein';
+}
+
+/** Schulungsunterlagen, nach Hersteller gruppiert (Liebherr zuerst, „Allgemein“ zuletzt). */
+export function trainingDocuments(db) {
+  const docs = db.prepare(`SELECT document, document_title AS title, COUNT(*) AS pages, MIN(id) AS first_page_id
+    FROM kb_pages WHERE crane_model = 'Schulung' GROUP BY document, document_title ORDER BY document_title`).all();
+  const groups = new Map();
+  for (const d of docs) {
+    const maker = trainingMaker(d.document, d.title);
+    if (!groups.has(maker)) groups.set(maker, []);
+    groups.get(maker).push(d);
+  }
+  const order = (m) => (m === 'Liebherr' ? 0 : m === 'Allgemein' ? 2 : 1);
+  return [...groups].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0], 'de'))
+    .map(([maker, documents]) => ({ maker, documents }));
 }

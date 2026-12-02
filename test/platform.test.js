@@ -223,7 +223,11 @@ describe('Fahrzeugseite und Fahrzeugakte', () => {
     assert.equal(c.data.components.length, 1);
     const docs = await req('w1', 'GET', `/api/vehicles/${vid}/kb/docs`);
     const names = docs.data.documents.map((d) => d.document);
-    assert.ok(names.includes('liebherr-lenkung')); // Schulung bei Kranen
+    assert.ok(!names.includes('liebherr-lenkung')); // Schulung hat eine eigene Rubrik
+    const tr = await req('w1', 'GET', '/api/kb/training');
+    assert.deepEqual(tr.data.groups.map((g) => [g.maker, g.documents.map((d) => d.document)]), [['Liebherr', ['liebherr-lenkung']]]);
+    const ts = await req('w1', 'GET', '/api/kb/training/search?q=Grundlagen');
+    assert.equal(ts.data.hits.length, 1);
     assert.ok(!names.includes('schaltplan')); // ersetzt durch schaltplan-1003
     const hit = await req('w1', 'GET', `/api/vehicles/${vid}/kb/search?q=abstutzung`); // ohne Umlaut
     assert.equal(hit.data.hits.length, 1);

@@ -12,6 +12,7 @@ import * as vehicleView from './views/vehicle.js';
 import * as dispoView from './views/dispo.js';
 import * as calendarView from './views/calendar.js';
 import * as myOrdersView from './views/my-orders.js';
+import * as trainingView from './views/training.js';
 import { scanQr } from './media.js';
 
 // Fahrer < Mechaniker < Werkstatt < Admin. Die Dispo steht außerhalb der Rangfolge (nur Dispo-Bereich und Kalender).
@@ -23,6 +24,7 @@ const ROUTES = {
   werkstatt: { view: workshopView, role: 'werkstatt', label: 'Werkstatt' },
   dispo: { view: dispoView, roles: ['dispo', 'werkstatt'], label: 'Dispo', badge: true },
   kalender: { view: calendarView, roles: ['dispo', 'werkstatt'], label: 'Kalender' },
+  schulung: { view: trainingView, role: 'mechaniker', label: 'Schulung' },
   verwaltung: { view: adminView, role: 'admin', label: 'Verwaltung' },
   konto: { view: accountView, roles: ['fahrer', 'werkstatt', 'dispo'], label: 'Konto', hidden: true },
   fahrzeug: { view: vehicleView, role: 'fahrer', label: 'Fahrzeug', hidden: true },

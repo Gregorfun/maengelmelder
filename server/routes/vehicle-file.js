@@ -7,7 +7,7 @@ import { notify } from '../notify.js';
 import { addOrderEvent, getVehicle, likePattern, listOrders, listReports } from '../services.js';
 import {
   codesInText, componentName, documentsForVehicle, kbModels, modelsForVehicle, sheetTitle,
-  syncInfo,
+  syncInfo, trainingDocuments,
 } from '../legacy.js';
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
 import { bmkDocuments, bmkPageFinder } from '../bmk-pages.js';
@@ -335,6 +335,29 @@ export const HELP_ISSUES = {
 export function kbRoutes({ db, config, logger }) {
   const r = Router();
   r.use(requireRole('mechaniker'));
+
+  // Rubrik „Schulung“: Schulungsunterlagen nach Hersteller, unabhängig vom Fahrzeug
+  r.get('/training', (req, res) => {
+    const groups = trainingDocuments(db).map((g) => ({
+      ...g,
+      documents: g.documents.map((d) => ({ ...d, has_pdf: Boolean(pdfPath(config, 'Schulung', d.document)) })),
+    }));
+    res.json({ groups });
+  });
+
+  r.get('/training/search', (req, res) => {
+    const q = text(req.query.q, 'Suche', { required: true, max: 100 });
+    const words = q.split(/\s+/).map((w) => w.replace(/["*^:()]/g, '')).filter(Boolean);
+    if (!words.length) return res.json({ hits: [] });
+    const doc = text(req.query.doc, 'Dokument', { max: 100 });
+    const hits = db.prepare(`
+      SELECT p.id, p.document, p.document_title AS title, p.page_no,
+        snippet(kb_pages_fts, 0, char(1), char(2), ' … ', 24) AS snippet
+      FROM kb_pages_fts JOIN kb_pages p ON p.id = kb_pages_fts.rowid
+      WHERE kb_pages_fts MATCH ? AND p.crane_model = 'Schulung' ${doc ? 'AND p.document = ?' : ''}
+      ORDER BY rank LIMIT 60`).all(words.map((w) => `"${w}"*`).join(' '), ...(doc ? [doc] : []));
+    res.json({ hits });
+  });
 
   // „Fehler melden“ auf einer Karte der Fehlercode-Hilfe → Nachricht an alle Admins
   r.post('/hilfe-meldung', (req, res) => {
