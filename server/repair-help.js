@@ -9,6 +9,7 @@ import {
   bmkRefs, codesInText, componentName, documentsForVehicle, kbModels, measuringPoint, modelsForVehicle,
 } from './legacy.js';
 import { bmkDocuments, bmkPageFinder, errorListDocuments, errorListPage } from './bmk-pages.js';
+import { ccsDetails, ccsSteps, ccsTitle, isGrove, parseCcs } from './grove.js';
 import { fusesFor } from './fuses.js';
 import { partKind, partPage, traceSignal } from './schematic.js';
 
@@ -765,6 +766,26 @@ export function errorCard(db, e, schematic = null, { docs = null } = {}) {
   };
 }
 
+/** Karte zu einem CCS-Code (Grove): es gibt keine Herstellerliste, die Deutung kommt aus Schaltplan und Einsatzberichten. */
+export function ccsCard(db, model, code, schematic = null, { docs = null } = {}) {
+  const ccs = ccsDetails(db, model, code, { schematic, docs });
+  if (!ccs) return null;
+  return {
+    id: null, model, code, short_text: ccsTitle(ccs), long_text: null, connector: null, sheet: null, lsb_address: null,
+    measuring_point: null, diagram_page_id: null, lsb: null, trace: null, fuses: ccs.fuses.slice(0, 6), diagram_sheet: null, diagram_by_word: false,
+    error_list_page: ccs.manual, components: [], ccs,
+    help: {
+      title: ccsTitle(ccs), impact: null, reaction: null, service_ref: null, device: null, location: null, fault_class: null, fault_level: null,
+      spn: null, fmi: null, fmi_text: null, types: [], checklist: ccsSteps(ccs), safety: SAFETY,
+    },
+    manual_pages: [],
+    experience: experienceFor(db, model, code),
+  };
+}
+
+/** Grove-Modell eines Fahrzeugs (für CCS-Codes) oder null. */
+export const groveModel = (models) => models.find(isGrove) ?? null;
+
 /** Karten zu allen Fehlercodes, die in den Meldungen eines Auftrags stehen (je Code ein Eintrag). */
 export function errorCardsForOrder(db, orderId) {
   const v = db.prepare('SELECT v.id, v.number, v.name, v.type, v.kb_model FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?').get(orderId);
@@ -780,7 +801,9 @@ export function errorCardsForOrder(db, orderId) {
     ORDER BY crane_model, id`).all(...models, ...codes);
   const byCode = new Map();
   for (const r of rows) if (!byCode.has(r.code)) byCode.set(r.code, r);
-  const cards = codes.filter((c) => byCode.has(c)).slice(0, 6).map((c) => errorCard(db, byCode.get(c), schematic, { docs }));
+  const grove = groveModel(models);
+  const cards = codes.filter((c) => byCode.has(c) || (grove && parseCcs(c))).slice(0, 6)
+    .map((c) => (byCode.has(c) ? errorCard(db, byCode.get(c), schematic, { docs }) : ccsCard(db, grove, c, schematic, { docs })));
   return markShared(cards);
 }
 
@@ -798,8 +821,10 @@ export function markShared(cards) {
   for (const c of cards) {
     for (const p of c.trace?.plugs || []) add(`stecker:${p.plug}`, `Zwischenstecker ${p.plug}`, c.code);
     for (const p of c.trace?.parts || []) add(`teil:${p.bmk}`, `Bauteil ${p.bmk}${p.name ? ` (${p.name})` : ''}`, c.code);
+    for (const p of c.ccs?.parts || []) add(`teil:${p.bmk}`, `Bauteil ${p.bmk}${p.name ? ` (${p.name})` : ''}`, c.code);
+    if (c.ccs?.device) add(`ccs:${c.ccs.device}`, `Steuergerät ${c.ccs.device}`, c.code);
     for (const p of c.lsb?.components || []) add(`teil:${p.bmk}`, `Bauteil ${p.bmk}${p.name ? ` (${p.name})` : ''}`, c.code);
-    for (const f of c.fuses || []) add(`sicherung:${f.bmk}`, `Sicherung ${f.bmk}${f.rating ? ` (${f.rating})` : ''}`, c.code);
+    for (const f of c.ccs ? [] : c.fuses || []) add(`sicherung:${f.bmk}`, `Sicherung ${f.bmk}${f.rating ? ` (${f.rating})` : ''}`, c.code);
     if (c.measuring_point?.component) add(`gerät:${c.measuring_point.component}.${c.measuring_point.connector}`, `Stecker ${c.measuring_point.component}.${c.measuring_point.connector}`, c.code);
   }
   for (const c of cards) {

@@ -15,7 +15,7 @@ import {
 import { confirmDialog, formDialog } from '../dialog.js';
 import { openOrderPanel } from './order-panel.js';
 import { openPageViewer } from './page-viewer.js';
-import { errorHelpCard } from '../repair-help-view.js';
+import { errorHelpCard, grovePart } from '../repair-help-view.js';
 import { handleInspectionClick, inspectionBadge, inspectionDialog, inspectionTable } from '../inspections-ui.js';
 
 const SOURCE_LABEL = { auftrag: 'aus Auftrag', hand: 'von Hand', meldung: 'aus Meldung' };
@@ -444,11 +444,13 @@ async function mountFile(root, route, ctx, vehicleId) {
           </div></div>`)}</div>
         <h2 class="section-title">Fehlercode suchen</h2>` : ''}
       <form class="toolbar" data-form="errors" role="search">
-        <input type="search" name="q" value="${state.errorQ}" placeholder="Fehlercode (z. B. 1A486C) oder Stichwort" aria-label="Fehlercode suchen" autocapitalize="characters">
+        <input type="search" name="q" value="${state.errorQ}" placeholder="${data.known_ccs ? 'CCS-Code (z. B. 6415.2.30.52)' : 'Fehlercode (z. B. 1A486C) oder Stichwort'}" aria-label="Fehlercode suchen" autocapitalize="characters">
         <button class="btn" type="submit">Suchen</button>
       </form>
       <p class="muted small">Herstellerdaten: ${data.models.join(', ')}.
         ${!state.errorQ ? (data.mentioned.length ? html`In offenen Meldungen erwähnte Codes: <strong>${data.mentioned.join(', ')}</strong>.` : 'In den offenen Meldungen wird kein Fehlercode erwähnt – bitte suchen.') : ''}</p>
+      ${data.known_ccs ? html`<p class="muted small">Für Grove gibt es keine Fehlercodeliste des Herstellers. Codes werden aus Schaltplan und Einsatzberichten gedeutet.
+        ${data.known_ccs.length ? html`Aus Einsatzberichten bekannt: ${data.known_ccs.map((k, i) => html`${i ? ', ' : ''}<button type="button" class="link-btn mono" data-action="ccs" data-code="${k.code}">${k.code}</button>`)}.` : ''}</p>` : ''}
       ${data.errors.length ? html`<div class="stack">${data.errors.map((e) => errorHelpCard(e, { report: { vehicle_id: vehicleId } }))}</div>` : state.errorQ ? html`<div class="card empty"><p>Kein Eintrag gefunden.</p></div>` : ''}`);
   }
 
@@ -490,6 +492,8 @@ async function mountFile(root, route, ctx, vehicleId) {
     ]);
     // Original-BMK-Listen des Herstellers (Dokumente „bauteilliste-…“ der Wissensdaten)
     const originals = documents.filter((d) => d.document.startsWith('bauteilliste'));
+    const grove = components.some((c) => c.pins); // Grove: Anschluss und Blatt aus dem Schaltplan
+    const planOf = (c) => c.pins?.[0] || c.plan_page;
     setHtml(body, html`
       ${originals.length ? html`<h2 class="section-title">Original-BMK-Listen</h2>
         <div class="doc-grid">${originals.map((d) => html`<div class="card doc-card">
@@ -507,14 +511,15 @@ async function mountFile(root, route, ctx, vehicleId) {
       <details class="card msg" ${state.compQ ? html`open` : ''}>
         <summary><strong>${state.compQ ? 'Treffer' : 'Einzelne Bauteile'}</strong> <span class="muted small">(${components.length}${components.length >= 150 ? '+' : ''})</span></summary>
       ${components.length ? html`<div class="table-wrap"><table class="data responsive">
-        <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>LSB</th><th>BMK-Liste</th></tr></thead>
-        <tbody>${components.map((c) => html`<tr ${c.bmk_page ? html`class="clickable" data-action="page" data-id="${c.bmk_page.page_id}" title="${c.bmk_page.title} S. ${c.bmk_page.page_no} öffnen"` : ''}>
+        <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>${grove ? 'Anschluss' : 'LSB'}</th><th>${grove ? 'Schaltplan' : 'BMK-Liste'}</th></tr></thead>
+        <tbody>${components.map((c) => html`<tr ${c.bmk_page ? html`class="clickable" data-action="page" data-id="${c.bmk_page.page_id}" title="${c.bmk_page.title} S. ${c.bmk_page.page_no} öffnen"`
+          : planOf(c) ? html`class="clickable" data-action="page" data-id="${planOf(c).page_id}" title="Schaltplan öffnen"` : ''}>
           <td data-label="BMK" class="mono"><strong>${c.bmk}</strong></td>
           <td data-label="Bezeichnung">${c.name}</td>
           <td data-label="Bereich">${c.area || '–'}</td>
           <td data-label="Wagen">${c.wagon === 'oberwagen' ? 'Oberwagen' : c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon || '–'}</td>
-          <td data-label="LSB">${c.lsb_address || '–'}</td>
-          <td data-label="BMK-Liste">${c.bmk_page ? html`<span class="link-btn">📖 S. ${c.bmk_page.page_no}</span>` : html`<span class="muted">–</span>`}</td></tr>`)}</tbody>
+          <td data-label="${grove ? 'Anschluss' : 'LSB'}">${grove ? (c.pins?.length ? c.pins.map((p) => `${p.device} ${p.plug}:${p.pin}`).join(', ') : '–') : c.lsb_address || '–'}</td>
+          <td data-label="BMK-Liste">${c.bmk_page ? html`<span class="link-btn">📖 S. ${c.bmk_page.page_no}</span>` : planOf(c) ? html`<span class="link-btn">📐 ${planOf(c).sheet_key || 'öffnen'}</span>` : html`<span class="muted">–</span>`}</td></tr>`)}</tbody>
       </table></div>` : html`<p class="muted">Keine Treffer.</p>`}
       ${components.length >= 150 ? html`<p class="muted small">Es werden die ersten 150 Treffer gezeigt – bitte Suche eingrenzen.</p>` : ''}
       </details>`);
@@ -561,6 +566,8 @@ async function mountFile(root, route, ctx, vehicleId) {
           <summary><strong>${m.title}</strong> <span class="muted small">${m.model}${m.page_no ? `, S. ${m.page_no}` : ''}</span></summary>
           ${m.details ? html`<p class="pre small"><strong>Ursache / Auswirkung:</strong>\n${m.details}</p>` : ''}
           ${m.remedy ? html`<p class="pre small"><strong>Abhilfe:</strong>\n${m.remedy}</p>` : ''}
+          ${m.parts?.length ? html`<div class="hilfe-bauteil"><h4>🎯 Passende Bauteile</h4><ul class="plain">${m.parts.map((p) => grovePart(p, 'data-action'))}</ul>
+            ${m.parts.some((p) => p.fuses?.length) ? html`<p class="small muted">Sicherungen: ${[...new Set(m.parts.flatMap((p) => p.fuses.map((f) => `${f.bmk}${f.rating ? ` ${f.rating}` : ''} – ${f.consumer}`)))].join(', ')}</p>` : ''}</div>` : ''}
           ${m.page_id ? html`<button class="btn btn-sm" data-action="page" data-id="${m.page_id}">Originalseite</button>` : ''}
         </details>`)}</div>` : ''}`);
   }
@@ -621,7 +628,10 @@ async function mountFile(root, route, ctx, vehicleId) {
     } else if (a === 'page') openPageViewer(Number(el.dataset.id));
     else if (a === 'repair' || a === 'defect-list') toggleLegacy(a, Number(el.dataset.id)).catch(() => {});
     else if (/^(repair|sheet|doc)-(new|edit|del|upload)$/.test(a)) editAction(a, Number(el.dataset.id));
-    else if (a === 'doc-start') {
+    else if (a === 'ccs') {
+      state.errorQ = el.dataset.code;
+      renderTab();
+    } else if (a === 'doc-start') {
       state.docScope = el.dataset.doc;
       const input = $('[data-form=docsearch] input[name=q]', body);
       $('[data-form=docsearch] select', body).value = state.docScope;

@@ -917,3 +917,20 @@ Die Anforderungen ließen einige Punkte offen. So ist es umgesetzt:
   eigenen Mailprogramm oder direkt in der App an die Dispo).
 - Das Login-Rate-Limit gilt je Serverprozess und wird beim Neustart zurückgesetzt.
 - Einzelne Dateien im Backup dürfen höchstens 8 GB groß sein (tar-Format ustar).
+
+## Grove GMK: CCS-Codes, Schaltplan, Einsatzberichte
+
+Grove liefert keine Fehlercodeliste. Codes der Kransteuerung CCS („6415.2.30.52“ = Komponente, Fehlerart, Steuereinheit,
+Index) werden gedeutet (`server/grove.js`): Steuergerät und Anschluss aus dem Schaltplan, Versorgungssicherungen aus der
+Betriebsanleitung, Bauteil und Lösung aus Einsatzberichten des Kundendienstes (`kb_service_cases`). Warn- und
+Störmeldungen zeigen passende Bauteile aus dem Plan.
+
+```
+python scripts/grove-index.py grove.json GMK5150XL:schaltplan:GMK_5150XL_ele.pdf GMK5120L:schaltplan-004:…   # braucht PyMuPDF
+python scripts/grove-berichte.py berichte.json "<Fahrzeugordner>" …     # ohne Namen und Telefonnummern
+npm run handbuch:import -- GMK5150XL schaltplan "Schaltplan" GMK_5150XL_ele.pdf --seiten grove.json
+npm run schaltplan:import -- grove.json
+npm run grove:import -- --bauteile grove.json --berichte berichte.json
+```
+
+Nur für Pläne mit echtem Text (4080 L, 5120 L, 5150 XL). Der Plan des 3060 L besteht überwiegend aus Bildern.

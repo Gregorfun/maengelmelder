@@ -681,6 +681,23 @@ const MIGRATIONS = [
   END;
   `,
   },
+
+  // Fehlerfälle aus Einsatzberichten des Kranherstellers (Grove): Code/Bauteil → Problem und Lösung
+  `
+  CREATE TABLE kb_service_cases (
+    id             INTEGER PRIMARY KEY,
+    vehicle_number TEXT,
+    crane_model    TEXT NOT NULL DEFAULT '',
+    date           TEXT,
+    report_no      TEXT,
+    codes          TEXT NOT NULL DEFAULT ' ',
+    bmks           TEXT NOT NULL DEFAULT ' ',
+    problem        TEXT NOT NULL DEFAULT '',
+    solution       TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_kb_service_cases_vehicle ON kb_service_cases(vehicle_number);
+  CREATE INDEX idx_kb_schematic_pins_signal ON kb_schematic_pins(crane_model, document, signal);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

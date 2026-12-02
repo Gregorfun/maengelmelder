@@ -11,6 +11,7 @@ import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { applyFleet } from './fleet.js';
 import { nowIso } from './services.js';
+import { CCS_SOURCE } from './ccs-code.js';
 
 export const WANTED = new Set([
   'locations', 'vehicles', 'repairs', 'vehicle_data_sheets', 'vehicle_documents', 'archived_defect_lists',
@@ -279,7 +280,8 @@ export function codesInText(text) {
   const hex = (t.match(ERROR_CODE_RE) || []).map((c) => c.toUpperCase()).filter((c) => !/^\d+$/.test(c));
   const e = (t.match(E_CODE_RE) || []).map((c) => c.toUpperCase());
   const l = t.match(L_CODE_RE) || [];
-  return [...new Set([...hex, ...e, ...l])];
+  const ccs = t.match(CCS_SOURCE) || []; // Grove CCS: „6415.2.30.52“
+  return [...new Set([...hex, ...e, ...l, ...ccs])];
 }
 
 const BMK_REF_RE = /(?<![0-9A-Za-z.-])([A-Z]{1,3}\d{1,4}[A-Z]?)(?![0-9A-Za-z-]|\.\d)/g;

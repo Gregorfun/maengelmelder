@@ -64,6 +64,7 @@ const FUSE_REASON = {
   verbraucher: 'Sicherungsbelegung: Verbraucher',
   leitung: 'in der Leitung',
   blatt: 'auf dem Blatt des Stromkreises',
+  anleitung: 'Betriebsanleitung: Versorgung des Steuergeräts',
 };
 
 /** „WINKELGEBER KANAL B VORDERACHSE“ → „Winkelgeber Kanal B Vorderachse“ (Kürzel bleiben groß). */
@@ -92,6 +93,43 @@ function schematicBlock(tr, act) {
     </dl>
     ${tr.bus ? html`<p class="small muted">Busleitung (LSB/CAN) – sie führt zu mehreren Teilnehmern; das betroffene Bauteil steht oben beim LSB-Teilnehmer.</p>` : ''}
   </div>`;
+}
+
+const pinText = (p) => `${p.device} Stecker ${p.plug} Pin ${p.pin}`;
+
+/** Bauteil aus dem Grove-Schaltplan: Kennzeichen, Bezeichnung, Anschluss, Knopf zum Blatt. */
+export function grovePart(p, act) {
+  return html`<li>${bmkLink(p.bmk, p.bmk_page, act)} ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}
+    ${p.pins?.length ? html`<div class="small muted">${p.pins.map((x, i) => html`${i ? ', ' : ''}${pinText(x)}`)}</div>` : ''}
+    ${p.page ? html`<button type="button" class="btn btn-sm" ${act}="page" data-id="${p.page.page_id}">📐 Schaltplan${p.page.sheet_key ? ` Blatt ${p.page.sheet_key}` : ''}</button>` : ''}</li>`;
+}
+
+function caseItem(c) {
+  return html`<li><strong>${c.date ? fmtYmd(c.date) : ''}</strong> · Fzg. ${c.vehicle_number || '–'} (${c.crane_model})${c.codes.length ? html` · <span class="mono">${c.codes.join(', ')}</span>` : ''}
+    ${c.problem ? html`<div class="pre"><span class="muted">Problem:</span> ${c.problem}</div>` : ''}<div class="pre"><span class="muted">Lösung:</span> ${c.solution}</div></li>`;
+}
+
+/** Deutung eines Grove-CCS-Codes. */
+function ccsBlock(d, act) {
+  if (!d) return '';
+  return html`<div class="hilfe-schaltplan">
+    <h4>🧩 So ist der Code aufgebaut</h4>
+    <dl class="kv small">
+      <dt>Komponente</dt><dd class="mono">${d.component}</dd>
+      <dt>Fehlerart</dt><dd><span class="mono">${d.kind}</span>${d.kind_text ? html` – ${d.kind_text} <span class="muted">(aus Einsatzberichten)</span>` : ''}</dd>
+      <dt>Erkannt von</dt><dd><span class="mono">${d.unit}</span>${d.device ? html` – vermutlich Steuergerät <strong>${d.device}</strong>` : ''}
+        ${d.device_page ? html` <button type="button" class="btn btn-sm" ${act}="page" data-id="${d.device_page.page_id}">📐 Blatt ${d.device_page.sheet_key || ''}</button>` : ''}</dd>
+      <dt>Index</dt><dd class="mono">${d.index}</dd>
+    </dl>
+    ${d.manual?.harmless ? html`<p class="small">ℹ️ Dieser Code steht in der Betriebsanleitung: normal nach der Demontage von Stützträgern, keine Auswirkung auf den Fahrbetrieb.</p>` : ''}
+  </div>
+  ${d.parts.length ? html`<div class="hilfe-bauteil"><h4>🎯 ${d.cases.length ? 'Betroffenes Bauteil' : 'Vermutliches Bauteil'}</h4>
+    <ul class="plain">${d.parts.map((p) => grovePart(p, act))}</ul>
+    <p class="small muted">${d.parts[0].confirmed ? `Aus Einsatzberichten; im Schaltplan an ${d.device} angeschlossen.` : 'Aus Einsatzberichten.'}${d.other_parts.length ? ` Dort auch genannt: ${d.other_parts.map((p) => p.bmk).join(', ')}.` : ''}</p></div>` : ''}
+  ${d.cases.length ? html`<div class="hilfe-erfahrung"><h4>🧾 Einsatzberichte zu diesem Code (${d.cases.length})</h4><ul class="plain small">${d.cases.map(caseItem)}</ul></div>` : ''}
+  ${d.similar.length ? html`<details><summary class="small">Einsatzberichte zur gleichen Komponente ${d.component} (${d.similar.length})</summary><ul class="plain small">${d.similar.map(caseItem)}</ul></details>` : ''}
+  ${d.device_parts.length ? html`<details><summary class="small">Bauteile an ${d.device} (${d.device_parts.length})</summary>
+    <ul class="plain small">${d.device_parts.map((p) => html`<li><button type="button" class="link-btn mono" ${act}="page" data-id="${p.page_id}" title="Schaltplan Blatt ${p.sheet_key || ''}">${p.bmk}</button> ${p.name} <span class="muted">· Stecker ${p.plug} Pin ${p.pin}</span></li>`)}</ul></details>` : ''}`;
 }
 
 function classLabel(h) {
@@ -139,6 +177,7 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
       ${mp ? html`<p class="small muted">Stecker ${mp.component}.${mp.connector}${mp.pin ? html`:${mp.pin}` : ''} ist nur der Busanschluss am meldenden Steuergerät – das Schadteil ist der Teilnehmer oben oder die Busleitung dorthin.</p>` : ''}
       ${lsb.components.some((c) => c.page) ? html`<div class="rc-actions">${lsb.components.filter((c) => c.page).map((c) => btn('page', c.page.page_id, `📐 ${c.bmk} im Schaltplan${c.page.sheet_key ? ` (Blatt ${c.page.sheet_key})` : ''}`))}</div>` : ''}
     </div>` : ''}
+    ${ccsBlock(e.ccs, act)}
     ${schematicBlock(e.trace, act)}
     ${e.shared?.length ? html`<div class="hilfe-gemeinsam small">${e.shared.map((x) => html`<p>🔗 <strong>${x.label}</strong> betrifft auch ${x.codes.join(', ')} – gemeinsame Ursache möglich, dort zuerst prüfen.</p>`)}</div>` : ''}
 

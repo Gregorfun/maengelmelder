@@ -13,7 +13,8 @@ import {
 } from '../legacy.js';
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
 import { bmkDocuments, bmkPageFinder } from '../bmk-pages.js';
-import { errorCard, errorDetails, helpFor } from '../repair-help.js';
+import { knownCcsCodes, messageParts, parseCcs, planPage, pinsOfPart, isGrove } from '../grove.js';
+import { ccsCard, errorCard, errorDetails, groveModel, helpFor } from '../repair-help.js';
 import { AREAS } from '../../public/js/constants.js';
 
 const RANK = `CASE r.readiness WHEN 'nicht' THEN 0 WHEN 'eingeschraenkt' THEN 1 ELSE 2 END`;
@@ -127,7 +128,9 @@ export function vehicleFileRoutes({ db, config }) {
         defect_lists: count('SELECT COUNT(*) FROM legacy_defect_lists WHERE vehicle_number = ?', nr),
         datasheets: count('SELECT COUNT(*) FROM legacy_datasheets WHERE vehicle_number = ?', nr),
         documents: count('SELECT COUNT(*) FROM legacy_documents WHERE vehicle_number = ?', nr),
-        error_codes: count(`SELECT COUNT(*) FROM kb_error_codes WHERE crane_model IN (${m})`, ...models),
+        // Grove: keine Herstellerliste, Codes werden gedeutet – Reiter trotzdem zeigen
+        error_codes: count(`SELECT COUNT(*) FROM kb_error_codes WHERE crane_model IN (${m})`, ...models)
+          || (groveModel(models) ? Math.max(1, knownCcsCodes(db).size) : 0),
         components: count(`SELECT COUNT(*) FROM kb_components WHERE crane_model IN (${m})`, ...models),
         messages: count(`SELECT COUNT(*) FROM kb_messages WHERE crane_model IN (${m})`, ...models),
         manuals: docs.filter((d) => !d.document.startsWith('schaltplan')).length,
@@ -246,12 +249,21 @@ export function vehicleFileRoutes({ db, config }) {
           .all(...ctx.models, ...mentioned)
         : [];
     }
-    res.json({ models: ctx.models, mentioned, errors: rows.map((e, i) => errorJson(e, ctx, i < 5)) });
+    // Grove CCS: Codes aus der Suche bzw. den Meldungen deuten, dazu die aus Einsatzberichten bekannten
+    const grove = groveModel(ctx.models);
+    const known = grove ? [...knownCcsCodes(db)].map(([code, n]) => ({ code, count: n })) : null;
+    let ccs = [];
+    if (grove) {
+      const exact = parseCcs(q.trim());
+      ccs = q ? (exact ? [q.trim()] : known.map((k) => k.code).filter((c) => c.includes(q.trim()))) : mentioned.filter(parseCcs);
+      ccs = ccs.slice(0, 5).map((c) => ccsCard(db, grove, c, ctx.schematic, { docs: ctx.docs }));
+    }
+    res.json({ models: ctx.models, mentioned, known_ccs: known, errors: [...ccs, ...rows.map((e, i) => errorJson(e, ctx, i < 5))] });
   });
 
   r.get('/:id/kb/components', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const { models, docs } = kbContext(v);
+    const { models, docs, schematic } = kbContext(v);
     if (!models.length) return res.json({ components: [] });
     const finders = new Map(models.map((m) => [m, bmkPageFinder(db, m, bmkDocuments(docs, m))]));
     const q = text(req.query.q, 'Suche', { max: 100 });
@@ -265,6 +277,10 @@ export function vehicleFileRoutes({ db, config }) {
         id: c.id, model: c.crane_model, wagon: c.wagon, bmk: c.bmk, name: componentName(c), area: c.area,
         group: c.group_name, description: c.description, lsb_address: c.lsb_address,
         bmk_page: finders.get(c.crane_model)(c.bmk, c.wagon),
+        ...(isGrove(c.crane_model) && schematic?.model === c.crane_model ? {
+          pins: pinsOfPart(db, c.crane_model, c.bmk, schematic.document),
+          plan_page: planPage(db, c.crane_model, schematic.document, c.bmk),
+        } : {}),
       })),
     });
   });
@@ -318,7 +334,7 @@ export function vehicleFileRoutes({ db, config }) {
 
   r.get('/:id/kb/messages', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const { models } = kbContext(v);
+    const { models, docs, schematic } = kbContext(v);
     if (!models.length) return res.json({ messages: [] });
     const q = text(req.query.q, 'Suche', { max: 100 });
     const p = likePattern(q);
@@ -328,7 +344,8 @@ export function vehicleFileRoutes({ db, config }) {
       FROM kb_messages m WHERE m.crane_model IN (${inList(models)})
       ${q ? `AND (m.title LIKE ? ESCAPE '\\' OR m.details LIKE ? ESCAPE '\\' OR m.remedy LIKE ? ESCAPE '\\')` : ''}
       ORDER BY m.page_no, m.id LIMIT 300`).all(...models, ...(q ? [p, p, p] : []));
-    res.json({ messages: rows.map((x) => ({ id: x.id, model: x.crane_model, title: x.title, details: x.details, remedy: x.remedy, page_no: x.page_no, page_id: x.page_id })) });
+    res.json({ messages: rows.map((x) => ({ id: x.id, model: x.crane_model, title: x.title, details: x.details, remedy: x.remedy, page_no: x.page_no, page_id: x.page_id,
+      parts: messageParts(db, x.crane_model, x.title, { schematic, docs }) })) });
   });
 
   return r;
@@ -373,12 +390,12 @@ export function kbRoutes({ db, config, logger }) {
   // „Fehler melden“ auf einer Karte der Fehlercode-Hilfe → Nachricht an alle Admins
   r.post('/hilfe-meldung', (req, res) => {
     const b = req.body ?? {};
-    const code = text(b.code, 'Fehlercode', { required: true, max: 12 }).toUpperCase();
+    const code = text(b.code, 'Fehlercode', { required: true, max: 20 }).toUpperCase();
     const model = text(b.model, 'Kranmodell', { required: true, max: 40 });
     const issue = oneOf(b.issue ?? 'sonstiges', 'Art', Object.keys(HELP_ISSUES));
     const note = text(b.note, 'Beschreibung', { required: true, max: 1000 });
     const e = db.prepare('SELECT short_text FROM kb_error_codes WHERE crane_model = ? AND code = ? LIMIT 1').get(model, code);
-    if (!e) throw notFound('Fehlercode');
+    if (!e && !(isGrove(model) && parseCcs(code))) throw notFound('Fehlercode');
     const orderId = number(b.order_id, 'Auftrag', { integer: true, min: 1 });
     const vehicleId = number(b.vehicle_id, 'Fahrzeug', { integer: true, min: 1 });
     const order = orderId ? db.prepare('SELECT id, vehicle_id FROM orders WHERE id = ?').get(orderId) : null;
@@ -389,7 +406,7 @@ export function kbRoutes({ db, config, logger }) {
     const who = req.user.display_name || req.user.username;
     const body = [
       `${HELP_ISSUES[issue]} – gemeldet von ${who}${where ? ` (${where})` : ''}`,
-      `Code ${code} · ${model}: ${e.short_text || ''}`,
+      `Code ${code} · ${model}: ${e?.short_text || 'CCS-Code'}`,
       '',
       note,
     ].join('\n');

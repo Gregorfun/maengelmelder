@@ -23,6 +23,7 @@
     "handbuch:import": "node scripts/handbuch-import.js",
     "fehlercodes:anleitung": "node scripts/fehlercodes-anleitung.js",
     "fehlercodes:import": "node scripts/fehlercodes-import.js",
+    "grove:import": "node scripts/grove-import.js",
     "werkzeuge": "sh scripts/werkzeuge-einrichten.sh"
   },
   "dependencies": {
