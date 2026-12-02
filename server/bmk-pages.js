@@ -2,7 +2,8 @@
 // die erste Seite, auf der das Kennzeichen vorkommt – dort steht das Bauteil mit Bild und Lage.
 
 const BMK_RE = /^[A-Z]{1,3}\d{1,4}[A-Z]?$/;
-const DEFAULT_DOCS = ['bauteilliste-oberwagen', 'bauteilliste-unterwagen'];
+// „bauteilliste-motor“: Liebherr-Motoren (D846/D934/D9508) – Motorbauteile B701…, Y7…, A750
+const DEFAULT_DOCS = ['bauteilliste-oberwagen', 'bauteilliste-unterwagen', 'bauteilliste-motor'];
 
 /** BMK-Listen eines Modells für ein Fahrzeug (fahrzeugeigene Fassung statt der allgemeinen). */
 export function bmkDocuments(docs, model) {
@@ -44,15 +45,24 @@ export function errorListDocuments(docs, model) {
   return own.length ? own : ['fehlercodeliste'];
 }
 
-/** Seite der Original-Fehlercodeliste, auf der ein Code steht: { page_id, page_no, title } oder null. */
+/**
+ * Seite der Original-Fehlercodeliste, auf der ein Code steht: { page_id, page_no, title, original } oder null.
+ * Ohne eigene Liste (Demag AC: Codes „E502“ stehen in der Bedienungsanleitung) die Seite der Anleitung.
+ */
 export function errorListPage(db, model, code, documents = ['fehlercodeliste']) {
-  if (!/^[0-9A-F]{6}$/i.test(code || '')) return null;
-  try {
-    const row = db.prepare(`
+  if (!/^([0-9A-F]{6}|E\d{3})$/i.test(code || '')) return null;
+  const find = (docs) => db.prepare(`
       SELECT p.id, p.page_no, p.document_title AS title FROM kb_pages_fts JOIN kb_pages p ON p.id = kb_pages_fts.rowid
-      WHERE kb_pages_fts MATCH ? AND p.crane_model = ? AND p.document IN (${documents.map(() => '?').join(',')})
-      ORDER BY p.page_no LIMIT 1`).get(`"${code}"`, model, ...documents);
-    return row ? { page_id: row.id, page_no: row.page_no, title: row.title } : null;
+      WHERE kb_pages_fts MATCH ? AND p.crane_model = ? AND p.document IN (${docs.map(() => '?').join(',')})
+      ORDER BY p.page_no LIMIT 1`).get(`"${code}"`, model, ...docs);
+  try {
+    let row = find(documents);
+    if (row) return { page_id: row.id, page_no: row.page_no, title: row.title, original: true };
+    if (/^E\d{3}$/i.test(code)) {
+      row = find(['bedienungsanleitung']);
+      if (row) return { page_id: row.id, page_no: row.page_no, title: row.title, original: false };
+    }
+    return null;
   } catch {
     return null;
   }

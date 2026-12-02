@@ -1,8 +1,10 @@
 // Hersteller-Dokument (PDF) in die Wissensdaten übernehmen: Datei ins Handbuch-Archiv, Seitentext für
 // Anzeige und Volltextsuche (kb_pages). Ein vorhandenes Dokument gleichen Namens wird ersetzt.
-// Aufruf: npm run handbuch:import -- <Modell> <Dokument> "<Titel>" <datei.pdf>
+// Aufruf: npm run handbuch:import -- <Modell> <Dokument> "<Titel>" <datei.pdf> [--seiten <index.json>]
 //   z. B. LTM1090-4.2 fehlercodeliste "LICCON Fehlercodeliste (Original)" lec_089292.pdf
 //   Fahrzeugeigene Fassung: Dokumentname mit Fahrzeugnummer, z. B. fehlercodeliste-1030
+// Seitentext kommt aus pdftotext; bei Scans statt dessen aus der Texterkennung (--seiten: Ausgabe von
+// scripts/scan-index.py, dort stehen auch die Blattkennungen „U-21“ für den Reiter „Schaltplan“).
 // Braucht pdftotext (poppler-utils). Läuft auch bei laufendem Server.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,26 +22,38 @@ export function pdfPageTexts(file) {
   return pages.map((p) => p.replace(/[ \t]+$/gm, '').trim());
 }
 
-/** Dokument ersetzen: Seiten neu schreiben, Volltextindex neu aufbauen. */
-export function replaceDocument(db, model, document, title, texts) {
+/** Dokument ersetzen: Seiten neu schreiben, Volltextindex neu aufbauen. pages: Texte oder { text, sheet_key }. */
+export function replaceDocument(db, model, document, title, pages) {
   db.transaction(() => {
     db.prepare('DELETE FROM kb_pages WHERE crane_model = ? AND document = ?').run(model, document);
-    const ins = db.prepare('INSERT INTO kb_pages (crane_model, document, document_title, page_no, text) VALUES (?, ?, ?, ?, ?)');
-    texts.forEach((t, i) => ins.run(model, document, title, i + 1, t));
+    const ins = db.prepare('INSERT INTO kb_pages (crane_model, document, document_title, page_no, text, sheet_key) VALUES (?, ?, ?, ?, ?, ?)');
+    pages.forEach((p, i) => ins.run(model, document, title, i + 1, typeof p === 'string' ? p : p.text || '', typeof p === 'string' ? null : p.sheet_key ?? null));
   })();
   db.prepare(`INSERT INTO kb_pages_fts(kb_pages_fts) VALUES ('rebuild')`).run();
-  return texts.length;
+  return pages.length;
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('handbuch-import.js')) {
   loadEnvFile();
-  const [model, document, title, file] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const at = args.indexOf('--seiten');
+  const pagesFile = at >= 0 ? args.splice(at, 2)[1] : null;
+  const [model, document, title, file] = args;
   if (!model || !document || !title || !file || !fs.existsSync(file) || !SAFE.test(model) || !SAFE.test(document)) {
     console.error('Aufruf: npm run handbuch:import -- <Modell> <Dokument> "<Titel>" <datei.pdf>');
     process.exit(1);
   }
   const config = readConfig();
-  const texts = pdfPageTexts(file);
+  let texts = pdfPageTexts(file);
+  if (pagesFile) {
+    const doc = JSON.parse(fs.readFileSync(pagesFile, 'utf8')).find((d) => d.crane_model === model && d.document === document);
+    if (!doc) {
+      console.error(`${pagesFile} enthält ${model} ${document} nicht.`);
+      process.exit(1);
+    }
+    if (doc.pages.length !== texts.length) console.warn(`Achtung: PDF hat ${texts.length} Seiten, Index ${doc.pages.length}.`);
+    texts = doc.pages.map((p) => ({ text: p.text, sheet_key: p.sheet_key }));
+  }
   const dir = path.join(config.archiveDir, 'handbuch', model);
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(file, path.join(dir, `${document}.pdf`));

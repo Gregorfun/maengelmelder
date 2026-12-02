@@ -263,11 +263,21 @@ export function documentsForVehicle(db, vehicle, models) {
 }
 
 const ERROR_CODE_RE = /(?<![0-9A-Za-z])[0-9A-Fa-f]{6}(?![0-9A-Za-z])/g;
+// Demag/Tadano AC: Codes der Kransteuerung „E502“ (nur mit großem oder kleinem E und genau drei Ziffern)
+const E_CODE_RE = /(?<![0-9A-Za-z.])[Ee]\d{3}(?![0-9A-Za-z])/g;
+// Demag AC 40 Lenkcomputer: „L40-02“ (Ort-Fehlerart)
+const L_CODE_RE = /(?<![0-9A-Za-z.])L\d{2,3}-\d{2}(?![0-9A-Za-z])/g;
 
-/** Mögliche Fehlercodes (6 Hex-Zeichen) in Freitext; reine Zahlen sind meist etwas anderes. */
+/**
+ * Mögliche Fehlercodes in Freitext: 6 Hex-Zeichen (Liebherr LEC, reine Zahlen sind meist etwas anderes)
+ * und „E502“ (Demag AC). Ob ein Code wirklich existiert, entscheidet der Abgleich mit kb_error_codes.
+ */
 export function codesInText(text) {
-  const found = (String(text || '').match(ERROR_CODE_RE) || []).map((c) => c.toUpperCase());
-  return [...new Set(found.filter((c) => !/^\d+$/.test(c)))];
+  const t = String(text || '');
+  const hex = (t.match(ERROR_CODE_RE) || []).map((c) => c.toUpperCase()).filter((c) => !/^\d+$/.test(c));
+  const e = (t.match(E_CODE_RE) || []).map((c) => c.toUpperCase());
+  const l = t.match(L_CODE_RE) || [];
+  return [...new Set([...hex, ...e, ...l])];
 }
 
 const BMK_REF_RE = /(?<![0-9A-Za-z.-])([A-Z]{1,3}\d{1,4}[A-Z]?)(?![0-9A-Za-z-]|\.\d)/g;
@@ -309,7 +319,13 @@ export function sheetTitle(text) {
 export function trainingMaker(document, title) {
   const t = `${document} ${title}`;
   if (/allison/i.test(t)) return 'Allison';
+  if (/demag|tadano|\bac ?\d{2}|slc 019/i.test(t)) return 'Demag/Tadano';
   if (/liebherr|liccon|lwe|wegfahrsperre/i.test(t)) return 'Liebherr';
+  if (/mercedes|actros|\bmb[- ]|\bom ?\d{3}/i.test(t)) return 'Mercedes-Benz';
+  if (/\bzf\b|as-?tronic/i.test(t)) return 'ZF';
+  if (/kessler/i.test(t)) return 'Kessler';
+  if (/\bbpw\b/i.test(t)) return 'BPW';
+  if (/\bvw\b|volkswagen/i.test(t)) return 'VW';
   return 'Allgemein';
 }
 

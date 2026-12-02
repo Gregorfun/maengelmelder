@@ -198,7 +198,7 @@ export const FAULT_TYPES = [
   {
     key: 'software',
     label: 'Software / Konfiguration',
-    test: (t) => /softwareversion|konfigur|parameter|pr(ue|ü)fsumme|checksum|flash|blocktransfer|systemfehler|konvertierungsdatei|datensatz/i.test(t),
+    test: (t) => /softwareversion|konfigur|parameter|pr(ue|ü)fsumme|checksum|flash|blocktransfer|systemfehler|konvertierungsdatei|datensatz|systemdaten|magnetdaten/i.test(t),
     fmi: [12, 13, 14],
     steps: [
       'Zündung aus- und wieder einschalten und prüfen, ob der Fehler bleibt.',
@@ -233,7 +233,7 @@ export const FAULT_TYPES = [
   {
     key: 'can',
     label: 'Datenbus (CAN)',
-    test: (t) => /\bcan\b|can[- ]?[a-z0-9]|datenuebertragung|datenübertragung|timeout|busverbindung|bus[- ]?off|kommunikation|botschaft/i.test(t),
+    test: (t) => /\bcan\b|can[- ]?[a-z0-9]|datenuebertragung|datenübertragung|timeout|busverbindung|bus[- ]?off|kommunikation|botschaft|digsy|st(oe|ö)rung von cgc/i.test(t),
     fmi: [9, 19],
     steps: [
       'Sind alle Steuergeräte am Bus versorgt? Sicherungen und Spannung prüfen.',
@@ -270,7 +270,7 @@ export const FAULT_TYPES = [
   {
     key: 'unterbrechung',
     label: 'Leitung unterbrochen',
-    test: (t) => /drahtbruch|unterbrech|leitungsbruch|\boffen\b|offene leitung|leitungen offen|open load/i.test(t),
+    test: (t) => /drahtbruch|kabelbruch|unterbrech|leitungsbruch|\boffen\b|offene leitung|leitungen offen|open load/i.test(t),
     fmi: [5],
     steps: [
       'Zündung aus, Stecker am Bauteil und am Steuergerät abziehen.',
@@ -570,6 +570,19 @@ export function lsbComponents(db, model, participant) {
 // Fehler der Versorgung (nicht „Kurzschluss nach Versorgungsspannung“ – das ist ein Leitungsfehler)
 const SUPPLY_RE = /Versorgungsspannung (fehlt|zu (niedrig|hoch)|unterhalb|oberhalb|ausserhalb)|Spannung ausserhalb|Unterspannung|Ueberspannung|Spannungsversorgung/i;
 
+/** Schaltplanblatt über Stichworte des Kurztextes („Längengeber“, „Joystick“) – für Codes ohne Messstelle. */
+function schematicPageByWords(db, model, document, shortText) {
+  const words = searchWords(String(shortText || '').split(':').slice(-1)[0]).map((w) => w.replace(/["*^:()]/g, '')).filter(Boolean);
+  if (!words.length) return null;
+  const find = (match) => db.prepare(`SELECT p.id, p.sheet_key FROM kb_pages_fts JOIN kb_pages p ON p.id = kb_pages_fts.rowid
+    WHERE kb_pages_fts MATCH ? AND p.crane_model = ? AND p.document = ? ORDER BY rank LIMIT 1`).get(match, model, document);
+  try {
+    return find(words.map((w) => `"${w}"`).join(' ')) || (words.length > 1 ? find(`"${words[0]}"`) : null) || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Name und Bereich eines Bauteils aus der BMK-Liste (deutsche Zeile bevorzugt). */
 function bmkInfo(db, model, bmk) {
   const c = db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND bmk IN (?, ?) AND (area IS NULL OR area != 'ADR')
@@ -664,10 +677,17 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
     diagram = db.prepare('SELECT id FROM kb_pages WHERE crane_model = ? AND document = ? AND sheet_key = ? ORDER BY page_no LIMIT 1')
       .pluck().get(e.crane_model, own || 'schaltplan', point.sheet_key) ?? null;
   }
+  // Ohne Messstelle im Fehlertext (z. B. Demag „E502 Längengeber Teleskop defekt“): Blatt über Stichworte suchen
+  let diagramByWord = null;
+  if (!diagram && !point && withTrace && /^E\d{3}$/.test(e.code)) {
+    diagramByWord = schematicPageByWords(db, e.crane_model, own || 'schaltplan', e.short_text);
+    diagram = diagramByWord?.id ?? null;
+  }
   return {
     id: e.id, model: e.crane_model, code: e.code, short_text: e.short_text, long_text: e.long_text,
     connector: e.connector, sheet: e.sheet, lsb_address: e.lsb_address,
     measuring_point: point ? { ...point, bmk_page: bmkPage(point.component) } : null, diagram_page_id: diagram, lsb, trace, fuses,
+    diagram_sheet: diagramByWord?.sheet_key ?? null, diagram_by_word: Boolean(diagramByWord),
     error_list_page: errorListPage(db, e.crane_model, e.code, errorListDocuments(docs, e.crane_model)),
     components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
   };

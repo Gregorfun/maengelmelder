@@ -474,6 +474,14 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   („Zentralschmierung“). Ohne Treffer dort zählt eine direkt in der Leitung gezeichnete Sicherung. Bei Versorgungs-,
   Strom- und Unterbrechungsfehlern sowie bei LSB-Teilnehmern, die sich nicht melden, ist „Sicherung prüfen“ der
   erste Schaltplan-Schritt. Mehrere Codes eines Auftrags an derselben Sicherung werden markiert.
+- **Demag/Tadano AC:** Die Codes der Kransteuerung („E502 Längengeber Teleskop defekt“) kommen aus Kapitel 15.4.1 der
+  Bedienungsanleitung (`npm run fehlercodes:anleitung`), die Karte verlinkt die Seite der Anleitung und sucht das
+  Schaltplanblatt über Stichworte („📐 Schaltplan Blatt … (Stichwort)“). Die Fehlerliste des Lenkcomputers
+  (Hinterachslenkung SLC 019 103, Codes „L40-02“ = Ort-Fehlerart) liest `scripts/slc-fehlerliste.py` aus und
+  `npm run fehlercodes:import` übernimmt sie. Eingescannte Schaltpläne (TIF) werden mit Tesseract erkannt
+  (`scripts/scan-index.py`) und mit `npm run handbuch:import -- … --seiten` übernommen.
+- **Liebherr-Motoren:** Die BMK-Liste der Motoren D846/D934/D9508 (`bauteilliste-motor`) macht Motorbauteile wie
+  B713 oder Y731 auf den Karten anklickbar.
 - **Fehler melden:** Jede Karte hat unten „⚠ Fehler melden“. Der Mechaniker wählt, was nicht stimmt (Bauteil, Prüfschritt,
   Schaltplan/Stecker, Handbuchseite, Sonstiges) und beschreibt es kurz. Alle Admins bekommen eine Nachricht im Posteingang
   (und per Telegram, falls verbunden) mit Code, Modell, Fahrzeug und Auftrag; im Auftragsverlauf steht ein Eintrag
