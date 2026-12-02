@@ -11,9 +11,20 @@ Stand: 01.12.2026
 - [ ] **Mechaniker anlegen:** Für jeden Mechaniker ein Konto mit der Rolle „Mechaniker“ anlegen.
 - [ ] **Telegram für weitere Benutzer:** Jede Person schreibt dem Bot @kran_support_bot einmal /start.
       Danach unter Verwaltung → Benutzer → „Chats abrufen“ den Chat verknüpfen.
+- [ ] **Prüffristen eintragen:** Unter „Prüffristen“ → „+ Prüffrist“ bzw. in der Fahrzeugakte je Fahrzeug UVV, Sachverständigenprüfung,
+      HU, SP und Tacho mit dem Datum der Plakette bzw. aus dem Prüfbuch erfassen. Intervalle der Vorlagen bei Bedarf anpassen.
 - [ ] **Test-Meldungen ablehnen:** Die übernommenen Test-Meldungen am Fahrzeug MUSTER im Werkstatt-Eingang ablehnen.
 
+## Später (geparkt)
+- [ ] **3D-Bauteilanzeige / Bauteilfinder** (Idee vom 02.12.2026): Das Bauteil (BMK) soll an der echten Stelle am Kran aufleuchten, mit Zoom.
+      Fertige 3D-Daten mit Innenleben gibt es weder frei noch zu kaufen.
+      Mögliche Wege:
+      1. Bauteilfinder aus den Original-BMK-Listen (CAD-Ansicht und Foto je Bauteil, Positionen auslesbar).
+      2. Bei Liebherr bzw. dem Servicepartner nach 3D-Daten zu den eigenen Seriennummern fragen.
+      3. Eigene Krane scannen (LiDAR mit iPhone/iPad Pro oder Photogrammetrie) und BMK-Punkte mit einem Editor setzen.
+
 ## Erledigt
+- [x] Prüffristen mit Ampel, Nachweisen und Erinnerung (02.12.2026)
 - [x] Konten zusammengeführt: admin → c.dams, adming → g.machuletz (Anmeldung mit neuem Benutzernamen, bisheriges Melder-Passwort)
 - [x] kran-support.de zeigt den Mängelmelder, Systemdienst `maengelmelder.service`, BASE_URL gesetzt (Root)
 - [x] Telegram-Token hinterlegt und geprüft

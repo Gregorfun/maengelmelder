@@ -508,6 +508,41 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_fuse_assignments ON kb_fuse_assignments(crane_model, document);
   `,
+  // v10: Prüffristen je Fahrzeug (UVV, Sachverständiger, HU, SP, Tacho, Wartung nach Betriebsstunden)
+  // mit Erinnerung (notified_stage: 0 = keine, 1 = „bald fällig“ gemeldet, 2 = „überfällig“ gemeldet)
+  // und Nachweis jeder erledigten Prüfung.
+  `
+  CREATE TABLE inspections (
+    id               INTEGER PRIMARY KEY,
+    vehicle_id       INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+    kind             TEXT NOT NULL,
+    label            TEXT NOT NULL,
+    interval_months  INTEGER,
+    interval_hours   REAL,
+    due_date         TEXT,
+    due_hours        REAL,
+    last_date        TEXT,
+    last_hours       REAL,
+    notes            TEXT NOT NULL DEFAULT '',
+    notified_stage   INTEGER NOT NULL DEFAULT 0,
+    created_by       INTEGER NOT NULL REFERENCES users(id),
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+  );
+  CREATE INDEX idx_inspections_vehicle ON inspections(vehicle_id);
+  CREATE INDEX idx_inspections_due ON inspections(due_date);
+  CREATE TABLE inspection_log (
+    id             INTEGER PRIMARY KEY,
+    inspection_id  INTEGER NOT NULL REFERENCES inspections(id) ON DELETE CASCADE,
+    done_date      TEXT NOT NULL,
+    hours          REAL,
+    result         TEXT NOT NULL CHECK (result IN ('ok','maengel')),
+    note           TEXT NOT NULL DEFAULT '',
+    created_by     INTEGER NOT NULL REFERENCES users(id),
+    created_at     TEXT NOT NULL
+  );
+  CREATE INDEX idx_inspection_log ON inspection_log(inspection_id, done_date DESC);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

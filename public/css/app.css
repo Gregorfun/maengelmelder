@@ -683,3 +683,24 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .hilfe-fund { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .75rem; margin: .5rem 0;
   display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .5rem; }
 .hilfe-fund legend { padding: 0 .3rem; }
+
+/* ---------- Prüffristen */
+.insp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; margin-bottom: .8rem; }
+.insp-tile { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; padding: .7rem .9rem; border-radius: 10px;
+  border: 1px solid var(--border, #d0d5dd); background: var(--card, #fff); color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.insp-tile .insp-n { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.insp-tile.t-red .insp-n { color: var(--red); }
+.insp-tile.t-orange .insp-n { color: var(--orange); }
+.insp-tile.t-green .insp-n { color: var(--green); }
+.insp-tile.active { outline: 2px solid var(--primary); outline-offset: 1px; }
+.insp-filter { flex-wrap: wrap; }
+.insp-filter input[type=search] { flex: 1 1 14rem; }
+.insp-table tr.insp-ueberfaellig td:first-child { box-shadow: inset 4px 0 0 var(--red); }
+.insp-table tr.insp-bald td:first-child { box-shadow: inset 4px 0 0 var(--orange); }
+.insp-alert { border-left: 4px solid var(--orange); display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.insp-alert.is-red { border-left-color: var(--red); }
+.nav-badge.badge-alarm { background: var(--red); }
+
+.insp-filter { display: flex; gap: .5rem; align-items: center; }
+.insp-filter select { width: auto; flex: 0 1 auto; min-width: 0; }
+@media (max-width: 640px) { .insp-filter select { flex: 1 1 45%; } }

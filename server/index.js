@@ -4,6 +4,7 @@ import { openDb } from './db.js';
 import { createApp, VERSION } from './app.js';
 import { purgeExpiredSessions } from './auth.js';
 import { ensureInitialAdmin } from './services.js';
+import { checkInspectionReminders } from './inspections.js';
 
 loadEnvFile();
 const config = readConfig();
@@ -15,6 +16,18 @@ const db = openDb(config.dbFile);
 await ensureInitialAdmin(db, config, console);
 purgeExpiredSessions(db);
 setInterval(() => purgeExpiredSessions(db), 6 * 3600 * 1000).unref();
+
+// Prüffristen: stündlich prüfen, ob eine Frist bald fällig oder überfällig wurde (je Stufe nur eine Nachricht)
+function inspectionReminders() {
+  try {
+    const r = checkInspectionReminders(db, config);
+    if (r.overdue || r.soon) console.log(`Prüffristen: ${r.overdue} überfällig, ${r.soon} bald fällig – ${r.sent} Nachricht(en).`);
+  } catch (e) {
+    console.error(`Prüffristen-Erinnerung: ${e.message}`);
+  }
+}
+setTimeout(inspectionReminders, 30_000).unref();
+setInterval(inspectionReminders, 3600 * 1000).unref();
 
 const app = createApp({ config, db });
 const server = app.listen(config.port, config.host, () => {

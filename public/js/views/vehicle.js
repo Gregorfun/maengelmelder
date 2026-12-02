@@ -16,6 +16,7 @@ import { confirmDialog, formDialog } from '../dialog.js';
 import { openOrderPanel } from './order-panel.js';
 import { openPageViewer } from './page-viewer.js';
 import { errorHelpCard } from '../repair-help-view.js';
+import { handleInspectionClick, inspectionBadge, inspectionDialog, inspectionTable } from '../inspections-ui.js';
 
 const SOURCE_LABEL = { auftrag: 'aus Auftrag', hand: 'von Hand', meldung: 'aus Meldung' };
 
@@ -24,6 +25,7 @@ const TABS = [
   { key: 'historie', label: 'Aufträge & Historie' },
   { key: 'datenblatt', label: 'Datenblatt' },
   { key: 'dokumente', label: 'Dokumente' },
+  { key: 'pruefungen', label: 'Prüffristen' },
   { key: 'fehlercodes', label: 'Fehlercodes', count: 'error_codes' },
   { key: 'schaltplan', label: 'Schaltplan', need: 'schematic' },
   { key: 'bauteile', label: 'Bauteile', count: 'components' },
@@ -142,11 +144,15 @@ async function mountFile(root, route, ctx, vehicleId) {
 
   async function renderUebersicht() {
     const x = v();
-    const { reports } = await api(`/vehicles/${x.id}/status`);
+    const [{ reports }, insp] = await Promise.all([api(`/vehicles/${x.id}/status`), api(`/inspections/vehicle/${x.id}`).catch(() => null)]);
     const open = reports.filter((r) => r.status === 'neu' || r.status === 'auftrag');
+    const dueInsp = (insp?.inspections || []).filter((i) => i.status === 'ueberfaellig' || i.status === 'bald');
     const s = file.sync;
     const maxArea = Math.max(1, ...file.area_stats.map((a) => a.total));
-    setHtml(body, html`<div class="vf-grid">
+    setHtml(body, html`${dueInsp.length ? html`<div class="card insp-alert ${dueInsp.some((i) => i.status === 'ueberfaellig') ? 'is-red' : ''}">
+        <strong>⏰ Prüffristen:</strong> ${dueInsp.map((i, n) => html`${n ? ' · ' : ''}${i.label} ${inspectionBadge(i.status)}`)}
+        <a href="#/fahrzeug/${x.id}/pruefungen">Anzeigen</a></div>` : ''}
+    <div class="vf-grid">
       <section class="card">
         <h2>Stammdaten</h2>
         <dl class="kv">
@@ -284,6 +290,19 @@ async function mountFile(root, route, ctx, vehicleId) {
           <button class="btn btn-sm" data-action="doc-edit" data-id="${d.id}">Bearbeiten</button>
           <button class="btn btn-sm" data-action="doc-del" data-id="${d.id}">Löschen</button></div></td></tr>`)}</tbody></table></div>`
       : html`<div class="card empty"><p>Noch keine Dokumente (z. B. Einsatzberichte des Herstellers, Prüfberichte).</p></div>`}`);
+  }
+
+  async function renderPruefungen() {
+    const data = await api(`/inspections/vehicle/${vehicleId}`);
+    state.inspections = data.inspections;
+    const hours = data.inspections.find((i) => i.current_hours)?.current_hours;
+    setHtml(body, html`<div class="toolbar">
+        ${data.can_edit ? html`<button class="btn btn-primary" data-action="insp-new">+ Prüffrist</button>` : ''}
+        ${hours ? html`<span class="small muted">Zuletzt bekannter Betriebsstundenstand: <strong>${fmtNum(hours.hours)} Bh</strong> (${fmtYmd(hours.date)})</span>` : ''}
+      </div>
+      ${data.inspections.length ? inspectionTable(data.inspections, { showVehicle: false, canEdit: data.can_edit })
+        : html`<div class="card empty"><p>Für dieses Fahrzeug sind noch keine Prüffristen erfasst (UVV, Sachverständiger, HU, SP, Tacho, Wartung nach Betriebsstunden).</p></div>`}
+      <p class="small muted">Prüfberichte als PDF unter „Dokumente“ ablegen (Art „Prüfbericht“). Erinnerung 30 Tage bzw. 50 Betriebsstunden vor Fälligkeit an Werkstattmeister und Admins, bei Überfälligkeit auch an die Dispo.</p>`);
   }
 
   /* -------------------------------------------------- Pflege: Historie, Datenblatt, Dokumente */
@@ -526,7 +545,7 @@ async function mountFile(root, route, ctx, vehicleId) {
   }
 
   const RENDER = {
-    uebersicht: renderUebersicht, historie: renderHistorie, datenblatt: renderDatenblatt, dokumente: renderDokumente,
+    uebersicht: renderUebersicht, historie: renderHistorie, datenblatt: renderDatenblatt, dokumente: renderDokumente, pruefungen: renderPruefungen,
     fehlercodes: renderFehlercodes, schaltplan: renderSchaltplan, bauteile: renderBauteile, handbuecher: renderHandbuecher,
   };
 
@@ -569,10 +588,13 @@ async function mountFile(root, route, ctx, vehicleId) {
   /* -------------------------------------------------- Ereignisse */
 
   root.addEventListener('click', async (e) => {
+    if (!e.target.closest('#panel') && await handleInspectionClick(e, { list: () => state.inspections || [], reload: renderTab, confirm: confirmDialog })) return;
     const el = e.target.closest('[data-action]');
     if (!el || el.closest('#panel')) return;
     const a = el.dataset.action;
-    if (a === 'open-order') {
+    if (a === 'insp-new') {
+      if (await inspectionDialog({ vehicle: v() })) await renderTab();
+    } else if (a === 'open-order') {
       openedInApp = true;
       location.hash = `#/fahrzeug/${vehicleId}/${tab}/auftrag/${el.dataset.id}`;
     } else if (a === 'page') openPageViewer(Number(el.dataset.id));
