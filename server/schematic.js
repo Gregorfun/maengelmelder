@@ -10,6 +10,7 @@ const BUS_RE = /LSB|CAN/i;
 const MAX_PAGES = 6;
 const MAX_PLUG_HOPS = 2; // Steuergerät → Stecker → Stecker → Bauteil; mehr führt meist in Verteiler
 const GROUND_RE = /^MSP\d|^MP\d/; // Masse-Stützpunkte sind keine Bauteile
+const FUSE_RE = /^F\d{1,4}$/;
 const MAX_PINS = 60;
 
 /** Art eines Bauteils nach dem Kennbuchstaben (IEC 81346 / Liebherr-Praxis). */
@@ -99,7 +100,8 @@ function partsAtWireEnds(db, model, document, pins, exclude) {
     if (!w) continue;
     for (const y of [w.y0, w.y1]) {
       const tags = near.all(model, document, p.page_no, w.x - 60, w.x + 60, y - 40, y + 40)
-        .filter((t) => !t.tag.includes('.') && !PLUG_RE.test(t.tag) && !CABLE_RE.test(t.tag) && !GROUND_RE.test(t.tag) && !exclude.has(t.tag));
+        .filter((t) => !t.tag.includes('.') && !PLUG_RE.test(t.tag) && !CABLE_RE.test(t.tag) && !GROUND_RE.test(t.tag)
+          && !FUSE_RE.test(t.tag) && !exclude.has(t.tag));
       if (!tags.length) continue;
       const t = tags.reduce((a, b) => (Math.abs(b.x - w.x) + Math.abs(b.y - y) < Math.abs(a.x - w.x) + Math.abs(a.y - y) ? b : a));
       found.push(t.tag);
@@ -125,8 +127,13 @@ export function traceSignal(db, model, point, document = 'schaltplan') {
   const plugs = [];
   const cables = [];
   const direct = [];
+  const fuses = [];
   for (const p of pins) {
     if (p.base === point.component) continue;
+    if (FUSE_RE.test(p.base)) {
+      if (!fuses.some((f) => f.bmk === p.base)) fuses.push({ bmk: p.base, via: 'leitung' });
+      continue;
+    }
     if (PLUG_RE.test(p.base)) {
       if (!plugs.some((x) => x.plug === p.base && x.pin === p.pin)) plugs.push({ plug: p.base, pin: p.pin, sheet_key: pages.get(p.page_no)?.sheet_key || null });
     } else if (CABLE_RE.test(p.base)) {
@@ -138,6 +145,20 @@ export function traceSignal(db, model, point, document = 'schaltplan') {
   const exclude = new Set([point.component, ...direct]);
   const ends = bus ? [] : partsAtWireEnds(db, model, document, pins, exclude);
   const parts = [...direct.map((bmk) => ({ bmk, via: 'pin' })), ...[...new Set(ends)].map((bmk) => ({ bmk, via: 'leitung' }))];
+  // Sicherungen auf den Blättern des Stromkreises (Versorgung von Geber/Verbraucher)
+  if (!bus) {
+    const onPage = db.prepare(`SELECT tag, MIN(y) AS y FROM kb_schematic_tags WHERE crane_model = ? AND document = ? AND page_no = ?
+      AND (tag GLOB 'F[0-9]*') GROUP BY tag ORDER BY y`);
+    for (const pageNo of [...new Set(pins.map((p) => p.page_no))]) {
+      for (const t of onPage.all(model, document, pageNo)) {
+        const bmk = baseOf(t.tag);
+        if (FUSE_RE.test(bmk) && !fuses.some((f) => f.bmk === bmk)) fuses.push({ bmk, via: 'blatt', sheet_key: pages.get(pageNo)?.sheet_key || null });
+      }
+    }
+  }
+  const rating = db.prepare(`SELECT pin FROM kb_schematic_pins WHERE crane_model = ? AND document = ? AND base = ?
+    AND pin GLOB '[0-9]*A' LIMIT 1`).pluck();
+  for (const f of fuses) f.rating = rating.get(model, document, f.bmk)?.replace(/A$/, ' A') ?? null;
   const page = pages.get(start.page_no);
   return {
     document,
@@ -151,6 +172,7 @@ export function traceSignal(db, model, point, document = 'schaltplan') {
     plugs: plugs.slice(0, 8),
     cables: cables.slice(0, 4),
     parts: parts.slice(0, 6),
+    fuses: fuses.slice(0, 4),
   };
 }
 

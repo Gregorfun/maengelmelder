@@ -467,13 +467,14 @@ async function mountFile(root, route, ctx, vehicleId) {
       <details class="card msg" ${state.compQ ? html`open` : ''}>
         <summary><strong>${state.compQ ? 'Treffer' : 'Einzelne Bauteile'}</strong> <span class="muted small">(${components.length}${components.length >= 150 ? '+' : ''})</span></summary>
       ${components.length ? html`<div class="table-wrap"><table class="data responsive">
-        <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>LSB</th></tr></thead>
-        <tbody>${components.map((c) => html`<tr>
+        <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>LSB</th><th>BMK-Liste</th></tr></thead>
+        <tbody>${components.map((c) => html`<tr ${c.bmk_page ? html`class="clickable" data-action="page" data-id="${c.bmk_page.page_id}" title="${c.bmk_page.title} S. ${c.bmk_page.page_no} öffnen"` : ''}>
           <td data-label="BMK" class="mono"><strong>${c.bmk}</strong></td>
           <td data-label="Bezeichnung">${c.name}</td>
           <td data-label="Bereich">${c.area || '–'}</td>
           <td data-label="Wagen">${c.wagon === 'oberwagen' ? 'Oberwagen' : c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon || '–'}</td>
-          <td data-label="LSB">${c.lsb_address || '–'}</td></tr>`)}</tbody>
+          <td data-label="LSB">${c.lsb_address || '–'}</td>
+          <td data-label="BMK-Liste">${c.bmk_page ? html`<span class="link-btn">📖 S. ${c.bmk_page.page_no}</span>` : html`<span class="muted">–</span>`}</td></tr>`)}</tbody>
       </table></div>` : html`<p class="muted">Keine Treffer.</p>`}
       ${components.length >= 150 ? html`<p class="muted small">Es werden die ersten 150 Treffer gezeigt – bitte Suche eingrenzen.</p>` : ''}
       </details>`);
@@ -594,7 +595,16 @@ async function mountFile(root, route, ctx, vehicleId) {
     const map = { history: 'historyQ', errors: 'errorQ', components: 'compQ', sheets: 'sheetQ', docsearch: 'docQ', messages: 'msgQ' };
     state[map[f.dataset.form]] = q;
     if (f.dataset.form === 'docsearch') state.docScope = f.doc.value;
-    RENDER[tab]().catch((err) => setHtml(body, html`<div class="card empty"><p>${err.message}</p></div>`));
+    // Suche beim Tippen zeichnet den Reiter neu – Fokus und Schreibmarke im Suchfeld behalten
+    const typing = document.activeElement === f.q ? { form: f.dataset.form, pos: f.q.selectionStart } : null;
+    RENDER[tab]().then(() => {
+      if (!typing) return;
+      const input = $(`form[data-form="${typing.form}"] input[name=q]`, body);
+      if (!input) return;
+      input.focus();
+      const pos = Math.min(typing.pos ?? input.value.length, input.value.length);
+      input.setSelectionRange(pos, pos);
+    }).catch((err) => setHtml(body, html`<div class="card empty"><p>${err.message}</p></div>`));
   });
 
   // Schaltplan- und Bauteilsuche schon beim Tippen

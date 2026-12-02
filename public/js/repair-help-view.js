@@ -62,14 +62,24 @@ function niceLabel(text) {
   return String(text || '').split(' ').map((w) => (w.length <= 3 || /\d/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase())).join(' ');
 }
 
-function schematicBlock(tr, btn) {
+/** Kennzeichen; mit BMK-Seite als Link, der die Seite der Original-BMK-Liste öffnet. */
+function bmkLink(bmk, page, act) {
+  return page
+    ? html`<button type="button" class="link-btn mono" ${act}="page" data-id="${page.page_id}" title="${page.title} S. ${page.page_no} öffnen">${bmk}</button>`
+    : html`<strong class="mono">${bmk}</strong>`;
+}
+
+function schematicBlock(tr, act) {
   if (!tr) return '';
   return html`<div class="hilfe-schaltplan">
     <h4>📐 Aus dem Schaltplan${tr.sheet_key ? html` <span class="small muted">Blatt ${tr.sheet_key}${tr.field ? html`, Feld ${tr.field}` : ''}</span>` : ''}</h4>
     <dl class="kv small">
       ${tr.signal || tr.label ? html`<dt>Signal am Pin</dt><dd>${tr.signal ? html`<span class="mono">${tr.signal}</span>` : ''}${tr.signal && tr.label ? ' – ' : ''}${niceLabel(tr.label)}</dd>` : ''}
-      ${tr.parts.length ? html`<dt>${tr.parts.length > 1 ? 'Bauteile an der Leitung' : 'Bauteil an der Leitung'}</dt><dd><ul class="plain">${tr.parts.map((p) => html`<li><strong class="mono">${p.bmk}</strong>
+      ${tr.parts.length ? html`<dt>${tr.parts.length > 1 ? 'Bauteile an der Leitung' : 'Bauteil an der Leitung'}</dt><dd><ul class="plain">${tr.parts.map((p) => html`<li>${bmkLink(p.bmk, p.bmk_page, act)}
         ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}${p.via === 'leitung' ? html` <span class="muted">(am Leitungsende, vermutlich)</span>` : ''}</li>`)}</ul></dd>` : ''}
+      ${tr.fuses?.length ? html`<dt>${tr.fuses.length > 1 ? 'Sicherungen' : 'Sicherung'}</dt><dd><ul class="plain">${tr.fuses.map((f) => html`<li>${bmkLink(f.bmk, f.bmk_page, act)}
+        ${f.rating ? html` <strong>${f.rating}</strong>` : ''}${f.name ? html` ${f.name}` : ''}
+        <span class="muted">${f.via === 'leitung' ? '(in der Leitung)' : `(auf Blatt ${f.sheet_key || 'des Stromkreises'})`}</span></li>`)}</ul></dd>` : ''}
       ${tr.plugs.length ? html`<dt>Zwischenstecker</dt><dd>${tr.plugs.map((p, i) => html`${i ? ', ' : ''}<span class="mono">${p.plug}</span> Pin ${p.pin}${p.sheet_key && p.sheet_key !== tr.sheet_key ? html` <span class="muted">(Blatt ${p.sheet_key})</span>` : ''}`)}</dd>` : ''}
       ${tr.cables.length ? html`<dt>Kabel</dt><dd class="mono">${tr.cables.join(', ')}</dd>` : ''}
       ${tr.refs.length ? html`<dt>Weiter auf</dt><dd>${tr.refs.map((r, i) => html`${i ? ', ' : ''}Blatt ${r.split('.')[0]}, Feld ${r.split('.')[1]}`)}</dd>` : ''}
@@ -104,7 +114,7 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
     <dl class="kv small">
       ${h.reaction ? html`<dt>Auswirkung</dt><dd>${h.reaction}</dd>` : ''}
       ${h.spn != null ? html`<dt>SAE J1939</dt><dd>SPN ${h.spn} · FMI ${h.fmi}${h.fmi_text ? html` – ${h.fmi_text}` : ''}</dd>` : ''}
-      ${mp ? html`<dt>${lsb ? 'Meldet (Busanschluss)' : e.trace ? 'Meldet' : 'Messpunkt'}</dt><dd>${lsb || e.trace ? 'Steuergerät' : 'Bauteil'} <strong>${mp.component}</strong>, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
+      ${mp ? html`<dt>${lsb ? 'Meldet (Busanschluss)' : e.trace ? 'Meldet' : 'Messpunkt'}</dt><dd>${lsb || e.trace ? 'Steuergerät' : 'Bauteil'} ${bmkLink(mp.component, mp.bmk_page, act)}, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
         : h.location ? html`<dt>Steuergerät / Ort</dt><dd class="mono">${h.location}</dd>` : ''}
       ${e.connector ? html`<dt>Stecker</dt><dd>${e.connector}</dd>` : ''}
       ${e.sheet ? html`<dt>Schaltplan-Blatt</dt><dd>${e.sheet}</dd>` : ''}
@@ -114,13 +124,13 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
 
     ${lsb ? html`<div class="hilfe-bauteil">
       <h4>🎯 Betroffener LSB-Teilnehmer: ${lsb.label}</h4>
-      ${lsb.components.length ? html`<ul class="plain">${lsb.components.map((c) => html`<li><strong class="mono">${c.bmk}</strong> ${c.name}
+      ${lsb.components.length ? html`<ul class="plain">${lsb.components.map((c) => html`<li>${bmkLink(c.bmk, c.bmk_page, act)} ${c.name}
         <span class="small muted">${[c.area, c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon === 'oberwagen' ? 'Oberwagen' : '', c.optional ? 'Sonderausstattung' : ''].filter(Boolean).join(' · ')}</span></li>`)}</ul>`
         : html`<p class="small">In der BMK-Liste von ${e.model} steht unter ${lsb.label} kein Bauteil (oft Sonderausstattung oder ein anderer Ausbaustand).</p>`}
       ${mp ? html`<p class="small muted">Stecker ${mp.component}.${mp.connector}${mp.pin ? html`:${mp.pin}` : ''} ist nur der Busanschluss am meldenden Steuergerät – das Schadteil ist der Teilnehmer oben oder die Busleitung dorthin.</p>` : ''}
       ${lsb.components.some((c) => c.page) ? html`<div class="rc-actions">${lsb.components.filter((c) => c.page).map((c) => btn('page', c.page.page_id, `📐 ${c.bmk} im Schaltplan${c.page.sheet_key ? ` (Blatt ${c.page.sheet_key})` : ''}`))}</div>` : ''}
     </div>` : ''}
-    ${schematicBlock(e.trace, btn)}
+    ${schematicBlock(e.trace, act)}
     ${e.shared?.length ? html`<div class="hilfe-gemeinsam small">${e.shared.map((x) => html`<p>🔗 <strong>${x.label}</strong> betrifft auch ${x.codes.join(', ')} – gemeinsame Ursache möglich, dort zuerst prüfen.</p>`)}</div>` : ''}
 
     ${exp?.causes?.length ? html`<div class="hilfe-erfahrung">
@@ -137,7 +147,7 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
       <p class="small muted">⚠ ${h.safety}</p>`
     : html`<p class="small muted">Zu diesem Code gibt es keine Prüfschritte.</p>`}
 
-    ${e.components?.length ? html`<div class="chips-static">${e.components.map((c) => html`<span class="chip-static" title="${c.area || ''}"><strong>${c.bmk}</strong> ${c.name}</span>`)}</div>` : ''}
+    ${e.components?.length ? html`<div class="chips-static">${e.components.map((c) => html`<span class="chip-static" title="${c.area || ''}">${bmkLink(c.bmk, c.bmk_page, act)} ${c.name}</span>`)}</div>` : ''}
     ${e.diagram_page_id || e.manual_pages?.length ? html`<div class="rc-actions">
       ${e.diagram_page_id ? btn('page', e.diagram_page_id, `📐 Schaltplan${mp?.sheet_key || e.trace?.sheet_key ? ` Blatt ${mp?.sheet_key || e.trace.sheet_key}` : ''}`) : ''}
       ${(e.manual_pages || []).map((p) => btn('page', p.id, `📖 ${p.title} S. ${p.page_no}`))}

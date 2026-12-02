@@ -10,6 +10,7 @@ import {
   syncInfo,
 } from '../legacy.js';
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
+import { bmkDocuments, bmkPageFinder } from '../bmk-pages.js';
 import { errorCard, errorDetails, helpFor } from '../repair-help.js';
 import { AREAS } from '../../public/js/constants.js';
 
@@ -208,7 +209,7 @@ export function vehicleFileRoutes({ db, config }) {
   // Fehlercode mit Reparaturhilfe. Handbuchseiten und eigene Erfahrung nur für die ersten
   // Treffer (Stichwortsuchen liefern bis zu 50 Einträge).
   function errorJson(e, ctx, full = true) {
-    return full ? errorCard(db, e, ctx.schematic) : { ...errorDetails(db, e, ctx.schematic, { withTrace: false }), help: helpFor(e) };
+    return full ? errorCard(db, e, ctx.schematic, { docs: ctx.docs }) : { ...errorDetails(db, e, ctx.schematic, { withTrace: false, docs: ctx.docs }), help: helpFor(e) };
   }
 
   r.get('/:id/kb/errors', workshop, (req, res) => {
@@ -239,8 +240,9 @@ export function vehicleFileRoutes({ db, config }) {
 
   r.get('/:id/kb/components', workshop, (req, res) => {
     const v = loadVehicle(req);
-    const { models } = kbContext(v);
+    const { models, docs } = kbContext(v);
     if (!models.length) return res.json({ components: [] });
+    const finders = new Map(models.map((m) => [m, bmkPageFinder(db, m, bmkDocuments(docs, m))]));
     const q = text(req.query.q, 'Suche', { max: 100 });
     const p = likePattern(q);
     const rows = db.prepare(`SELECT * FROM kb_components WHERE crane_model IN (${inList(models)})
@@ -251,6 +253,7 @@ export function vehicleFileRoutes({ db, config }) {
       components: rows.map((c) => ({
         id: c.id, model: c.crane_model, wagon: c.wagon, bmk: c.bmk, name: componentName(c), area: c.area,
         group: c.group_name, description: c.description, lsb_address: c.lsb_address,
+        bmk_page: finders.get(c.crane_model)(c.bmk, c.wagon),
       })),
     });
   });

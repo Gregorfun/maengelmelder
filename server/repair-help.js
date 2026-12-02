@@ -8,6 +8,7 @@ import { HttpError, oneOf, text } from './http.js';
 import {
   bmkRefs, codesInText, componentName, documentsForVehicle, kbModels, measuringPoint, modelsForVehicle,
 } from './legacy.js';
+import { bmkDocuments, bmkPageFinder } from './bmk-pages.js';
 import { partKind, partPage, traceSignal } from './schematic.js';
 
 /* ------------------------------------------------------------------ Text zerlegen */
@@ -431,6 +432,7 @@ export function helpFor(error) {
 /* ------------------------------------------------------------ Schaltplan → Prüfschritte */
 
 // Fehlerarten, bei denen Leitung, Zwischenstecker und Bauteil die üblichen Verdächtigen sind
+const FUSE_TYPES = new Set(['versorgung', 'kurzschluss_masse', 'strom', 'unterbrechung']);
 const WIRING_TYPES = new Set(['kurzschluss_masse', 'kurzschluss_plus', 'unterbrechung', 'signal', 'strom', 'versorgung', 'temperatur', 'druck']);
 
 /** Konkrete Schritte aus dem Leitungsweg im Schaltplan (Stecker und Bauteil mit Kennzeichen). */
@@ -439,6 +441,11 @@ export function schematicSteps(trace, point, types) {
   if (types.length && !types.some((t) => WIRING_TYPES.has(t.key))) return [];
   const steps = [];
   const start = `${point.component}.${point.connector} Pin ${point.pin}`;
+  // Sicherung zuerst, wenn Versorgung, Strom oder Unterbrechung im Spiel sind
+  const fuse = trace.fuses?.[0];
+  if (fuse && types.some((t) => FUSE_TYPES.has(t.key))) {
+    steps.push(`Sicherung ${fuse.bmk}${fuse.rating ? ` (${fuse.rating})` : ''} prüfen: Sichtprüfung, Durchgang, Spannung auf beiden Seiten gegen Masse`);
+  }
   // Bauteil nur nennen, wenn der Weg eindeutig ist (ein bis zwei Kandidaten)
   const top = trace.parts[0];
   // Bauteile vom Leitungsende (nur Nähe im Plan) nur, wenn auch der Signaltext dazu passt
@@ -604,7 +611,8 @@ function shortName(name) {
 }
 
 /** Bauteile, Messpunkt und Schaltplan-Blatt zu einem Herstellereintrag (wie in der Fahrzeugakte). */
-export function errorDetails(db, e, schematic = null, { withTrace = true } = {}) {
+export function errorDetails(db, e, schematic = null, { withTrace = true, docs = null } = {}) {
+  const bmkPage = bmkPageFinder(db, e.crane_model, bmkDocuments(docs, e.crane_model));
   const point = measuringPoint(e.long_text);
   const participant = lsbParticipant(e.short_text);
   const lsb = participant
@@ -629,8 +637,15 @@ export function errorDetails(db, e, schematic = null, { withTrace = true } = {})
   const trace = point && withTrace ? traceSignal(db, e.crane_model, point) : null;
   if (trace) trace.parts = rankParts(trace.parts.map((p) => ({ ...p, ...bmkInfo(db, e.crane_model, p.bmk), kind: partKind(p.bmk) })),
     `${trace.label || ''} ${e.short_text || ''}`);
-  if (lsb && withTrace) {
-    for (const c of lsb.components) c.page = partPage(db, e.crane_model, c.bmk);
+  if (trace) {
+    trace.fuses = trace.fuses.map((f) => ({ ...f, name: bmkInfo(db, e.crane_model, f.bmk).name, bmk_page: bmkPage(f.bmk) }));
+    for (const p of trace.parts) p.bmk_page = bmkPage(p.bmk);
+  }
+  if (lsb) {
+    for (const c of lsb.components) {
+      if (withTrace) c.page = partPage(db, e.crane_model, c.bmk);
+      c.bmk_page = bmkPage(c.bmk, c.wagon);
+    }
   }
   // Knopf „Schaltplan“: im fahrzeugeigenen Plan die Seite, auf der der Pin wirklich steht
   // (Blattnummern weichen dort ab), sonst das Blatt aus dem Fehlertext im Modell-Plan
@@ -645,8 +660,8 @@ export function errorDetails(db, e, schematic = null, { withTrace = true } = {})
   return {
     id: e.id, model: e.crane_model, code: e.code, short_text: e.short_text, long_text: e.long_text,
     connector: e.connector, sheet: e.sheet, lsb_address: e.lsb_address,
-    measuring_point: point, diagram_page_id: diagram, lsb, trace,
-    components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area })),
+    measuring_point: point ? { ...point, bmk_page: bmkPage(point.component) } : null, diagram_page_id: diagram, lsb, trace,
+    components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
   };
 }
 
@@ -701,8 +716,8 @@ export function experienceFor(db, model, code) {
 }
 
 /** Vollständige Karte zu einem Herstellereintrag. */
-export function errorCard(db, e, schematic = null) {
-  const details = errorDetails(db, e, schematic);
+export function errorCard(db, e, schematic = null, { docs = null } = {}) {
+  const details = errorDetails(db, e, schematic, { docs });
   const help = helpFor(e);
   // Schritte aus dem Schaltplan direkt nach den Herstellerschritten
   const extra = schematicSteps(details.trace, details.measuring_point, help.types)
@@ -728,12 +743,13 @@ export function errorCardsForOrder(db, orderId) {
   if (!codes.length) return [];
   const models = modelsForVehicle(v, kbModels(db));
   if (!models.length) return [];
-  const schematic = documentsForVehicle(db, v, models).find((d) => d.document.startsWith('schaltplan') && d.sheets > 0) || null;
+  const docs = documentsForVehicle(db, v, models);
+  const schematic = docs.find((d) => d.document.startsWith('schaltplan') && d.sheets > 0) || null;
   const rows = db.prepare(`SELECT * FROM kb_error_codes WHERE crane_model IN (${inList(models)}) AND code IN (${inList(codes)})
     ORDER BY crane_model, id`).all(...models, ...codes);
   const byCode = new Map();
   for (const r of rows) if (!byCode.has(r.code)) byCode.set(r.code, r);
-  const cards = codes.filter((c) => byCode.has(c)).slice(0, 6).map((c) => errorCard(db, byCode.get(c), schematic));
+  const cards = codes.filter((c) => byCode.has(c)).slice(0, 6).map((c) => errorCard(db, byCode.get(c), schematic, { docs }));
   return markShared(cards);
 }
 

@@ -444,6 +444,11 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   Der Index entsteht einmalig aus den Schaltplan-PDFs (`scripts/schaltplan-index.py`, braucht PyMuPDF; die E3-Pläne haben
   eine verschobene Zeichenkodierung, die das Skript zurückrechnet) und wird mit `npm run schaltplan:import -- index.json`
   übernommen (Tabellen `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags`). Die PDFs selbst kommen nicht ins Git.
+- **BMK-Seiten:** Kennzeichen auf der Karte (Messpunkt, Bauteil an der Leitung, LSB-Teilnehmer, Sicherung) sind Links
+  auf die Seite der Original-BMK-Liste, auf der das Bauteil steht (fahrzeugeigene Fassung, wenn vorhanden). Ebenso sind die
+  Treffer der Bauteilsuche in der Fahrzeugakte anklickbar (`server/bmk-pages.js`).
+- **Sicherungen:** Ist eine Sicherung im Stromkreis oder auf dessen Blatt gezeichnet, steht sie mit Nennstrom auf der Karte;
+  bei Versorgungs-, Strom- und Unterbrechungsfehlern ist „Sicherung prüfen“ dann der erste Schaltplan-Schritt.
 - **Fehler melden:** Jede Karte hat unten „⚠ Fehler melden“. Der Mechaniker wählt, was nicht stimmt (Bauteil, Prüfschritt,
   Schaltplan/Stecker, Handbuchseite, Sonstiges) und beschreibt es kurz. Alle Admins bekommen eine Nachricht im Posteingang
   (und per Telegram, falls verbunden) mit Code, Modell, Fahrzeug und Auftrag; im Auftragsverlauf steht ein Eintrag
