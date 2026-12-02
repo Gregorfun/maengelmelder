@@ -447,8 +447,13 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
 - **BMK-Seiten:** Kennzeichen auf der Karte (Messpunkt, Bauteil an der Leitung, LSB-Teilnehmer, Sicherung) sind Links
   auf die Seite der Original-BMK-Liste, auf der das Bauteil steht (fahrzeugeigene Fassung, wenn vorhanden). Ebenso sind die
   Treffer der Bauteilsuche in der Fahrzeugakte anklickbar (`server/bmk-pages.js`).
-- **Sicherungen:** Ist eine Sicherung im Stromkreis oder auf dessen Blatt gezeichnet, steht sie mit Nennstrom auf der Karte;
-  bei Versorgungs-, Strom- und Unterbrechungsfehlern ist „Sicherung prüfen“ dann der erste Schaltplan-Schritt.
+- **Sicherungen:** Aus den Blättern „Sicherungsbelegung“ des Schaltplans (Beschreibung – BMK – Wert – Farbe, Tabelle
+  `kb_fuse_assignments`) ordnet die Karte Sicherungen zu (`server/fuses.js`): Schaltausgang in der Ausgangsliste
+  („LSB_BKE1 AUSGÄNGE ( A2.3; A2.4 )“ → F416), LSB-Teilnehmer → Sicherung seines LSB-Strangs („LSB3“ → F442),
+  Versorgung des Steuergeräts bei Versorgungs-/Kommunikationsfehlern, sonst Verbraucher über den Namen
+  („Zentralschmierung“). Ohne Treffer dort zählt eine direkt in der Leitung gezeichnete Sicherung. Bei Versorgungs-,
+  Strom- und Unterbrechungsfehlern sowie bei LSB-Teilnehmern, die sich nicht melden, ist „Sicherung prüfen“ der
+  erste Schaltplan-Schritt. Mehrere Codes eines Auftrags an derselben Sicherung werden markiert.
 - **Fehler melden:** Jede Karte hat unten „⚠ Fehler melden“. Der Mechaniker wählt, was nicht stimmt (Bauteil, Prüfschritt,
   Schaltplan/Stecker, Handbuchseite, Sonstiges) und beschreibt es kurz. Alle Admins bekommen eine Nachricht im Posteingang
   (und per Telegram, falls verbunden) mit Code, Modell, Fahrzeug und Auftrag; im Auftragsverlauf steht ein Eintrag
@@ -666,6 +671,7 @@ test/              automatisierte Tests
 | `report_analyses` | Fehleranalyse je Meldung (Fakten, KI-Vorschlag); `users.is_meister`, Rolle `mechaniker` (ab Schema 6) |
 | `repair_findings` | Erfahrung zu Fehlercodes beim Abschluss: Ursache, getauschtes Teil, Fehler danach weg (ab Schema 7) |
 | `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags` | Schaltplan-Index: Pins mit Leitung, Signal und Klartext, Leitungslage, Kennzeichen mit Lage je Seite (ab Schema 8, `npm run schaltplan:import`) |
+| `kb_fuse_assignments` | Sicherungsbelegung aus dem Schaltplan: Sicherung, Wert, Farbe, Verbraucher (ab Schema 9, `npm run schaltplan:import`) |
 | `schema_version` | Schema-Version für Migrationen |
 
 ### REST-API (`/api`, JSON)

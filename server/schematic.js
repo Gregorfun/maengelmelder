@@ -191,12 +191,15 @@ export function importSchematicIndex(db, doc) {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
   const insWire = db.prepare('INSERT INTO kb_schematic_wires (crane_model, document, page_no, wire, x, y0, y1) VALUES (?,?,?,?,?,?,?)');
   const insTag = db.prepare('INSERT INTO kb_schematic_tags (crane_model, document, page_no, tag, x, y, field) VALUES (?,?,?,?,?,?,?)');
+  const insFuse = db.prepare('INSERT INTO kb_fuse_assignments (crane_model, document, page_no, fuse, rating, colour, consumer) VALUES (?,?,?,?,?,?,?)');
   let pins = 0;
   let tags = 0;
+  let fuses = 0;
   db.transaction(() => {
-    for (const t of ['kb_schematic_pins', 'kb_schematic_wires', 'kb_schematic_tags']) {
+    for (const t of ['kb_schematic_pins', 'kb_schematic_wires', 'kb_schematic_tags', 'kb_fuse_assignments']) {
       db.prepare(`DELETE FROM ${t} WHERE crane_model = ? AND document = ?`).run(model, document);
     }
+    const seenFuses = new Set();
     for (const page of doc.pages) {
       const seenTags = new Set();
       for (const t of page.tags) {
@@ -214,7 +217,15 @@ export function importSchematicIndex(db, doc) {
       for (const [num, [x, y0, y1]] of Object.entries(page.wires || {})) {
         insWire.run(model, document, page.page_no, Number(num), x, y0, y1);
       }
+      // Sicherungsbelegung; dieselbe Tabelle steht oft mehrfach im Plan (Varianten) → nur einmal
+      for (const f of page.fuses || []) {
+        const key = `${f.fuse}|${f.text}`;
+        if (seenFuses.has(key)) continue;
+        seenFuses.add(key);
+        insFuse.run(model, document, page.page_no, f.fuse, f.rating ?? null, f.colour ?? null, f.text);
+        fuses++;
+      }
     }
   })();
-  return { pins, tags };
+  return { pins, tags, fuses };
 }

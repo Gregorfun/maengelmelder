@@ -57,6 +57,15 @@ export function saveChecks(orderId, code, checks) {
   } catch { /* Speicher voll oder gesperrt – Haken gehen dann beim Neuladen verloren */ }
 }
 
+const FUSE_REASON = {
+  ausgang: 'Sicherungsbelegung: dieser Ausgang',
+  steuergeraet: 'Sicherungsbelegung: Versorgung des Steuergeräts',
+  lsb: 'Sicherungsbelegung: Versorgung des LSB-Strangs',
+  verbraucher: 'Sicherungsbelegung: Verbraucher',
+  leitung: 'in der Leitung',
+  blatt: 'auf dem Blatt des Stromkreises',
+};
+
 /** „WINKELGEBER KANAL B VORDERACHSE“ → „Winkelgeber Kanal B Vorderachse“ (Kürzel bleiben groß). */
 function niceLabel(text) {
   return String(text || '').split(' ').map((w) => (w.length <= 3 || /\d/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase())).join(' ');
@@ -77,9 +86,6 @@ function schematicBlock(tr, act) {
       ${tr.signal || tr.label ? html`<dt>Signal am Pin</dt><dd>${tr.signal ? html`<span class="mono">${tr.signal}</span>` : ''}${tr.signal && tr.label ? ' – ' : ''}${niceLabel(tr.label)}</dd>` : ''}
       ${tr.parts.length ? html`<dt>${tr.parts.length > 1 ? 'Bauteile an der Leitung' : 'Bauteil an der Leitung'}</dt><dd><ul class="plain">${tr.parts.map((p) => html`<li>${bmkLink(p.bmk, p.bmk_page, act)}
         ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}${p.via === 'leitung' ? html` <span class="muted">(am Leitungsende, vermutlich)</span>` : ''}</li>`)}</ul></dd>` : ''}
-      ${tr.fuses?.length ? html`<dt>${tr.fuses.length > 1 ? 'Sicherungen' : 'Sicherung'}</dt><dd><ul class="plain">${tr.fuses.map((f) => html`<li>${bmkLink(f.bmk, f.bmk_page, act)}
-        ${f.rating ? html` <strong>${f.rating}</strong>` : ''}${f.name ? html` ${f.name}` : ''}
-        <span class="muted">${f.via === 'leitung' ? '(in der Leitung)' : `(auf Blatt ${f.sheet_key || 'des Stromkreises'})`}</span></li>`)}</ul></dd>` : ''}
       ${tr.plugs.length ? html`<dt>Zwischenstecker</dt><dd>${tr.plugs.map((p, i) => html`${i ? ', ' : ''}<span class="mono">${p.plug}</span> Pin ${p.pin}${p.sheet_key && p.sheet_key !== tr.sheet_key ? html` <span class="muted">(Blatt ${p.sheet_key})</span>` : ''}`)}</dd>` : ''}
       ${tr.cables.length ? html`<dt>Kabel</dt><dd class="mono">${tr.cables.join(', ')}</dd>` : ''}
       ${tr.refs.length ? html`<dt>Weiter auf</dt><dd>${tr.refs.map((r, i) => html`${i ? ', ' : ''}Blatt ${r.split('.')[0]}, Feld ${r.split('.')[1]}`)}</dd>` : ''}
@@ -120,6 +126,9 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
       ${e.sheet ? html`<dt>Schaltplan-Blatt</dt><dd>${e.sheet}</dd>` : ''}
       ${e.lsb_address && !lsb ? html`<dt>LSB-Adresse</dt><dd>${e.lsb_address}</dd>` : ''}
       ${h.service_ref ? html`<dt>Servicenummer</dt><dd class="mono">${h.service_ref}</dd>` : ''}
+      ${e.fuses?.length ? html`<dt>${e.fuses.length > 1 ? 'Sicherungen' : 'Sicherung'}</dt><dd><ul class="plain">${e.fuses.map((f) => html`<li>${bmkLink(f.bmk, f.bmk_page, act)}
+        ${f.rating ? html` <strong>${f.rating}</strong>` : ''}${f.consumer ? html` – ${niceLabel(f.consumer)}` : f.name ? html` ${f.name}` : ''}
+        <span class="small muted">(${FUSE_REASON[f.reason] || 'Schaltplan'})</span></li>`)}</ul></dd>` : ''}
     </dl>
 
     ${lsb ? html`<div class="hilfe-bauteil">

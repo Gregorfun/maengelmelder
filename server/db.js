@@ -494,6 +494,20 @@ const MIGRATIONS = [
   CREATE INDEX idx_schematic_tags_page ON kb_schematic_tags(crane_model, document, page_no);
   CREATE INDEX idx_schematic_tags_tag ON kb_schematic_tags(crane_model, document, tag);
   `,
+  // v9: Sicherungsbelegung aus dem Schaltplan (Tabelle „Beschreibung – BMK – Wert – Farbe“)
+  `
+  CREATE TABLE kb_fuse_assignments (
+    id           INTEGER PRIMARY KEY,
+    crane_model  TEXT NOT NULL,
+    document     TEXT NOT NULL,
+    page_no      INTEGER NOT NULL,
+    fuse         TEXT NOT NULL,
+    rating       TEXT,
+    colour       TEXT,
+    consumer     TEXT NOT NULL
+  );
+  CREATE INDEX idx_fuse_assignments ON kb_fuse_assignments(crane_model, document);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

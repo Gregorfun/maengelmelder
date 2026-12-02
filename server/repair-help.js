@@ -9,6 +9,7 @@ import {
   bmkRefs, codesInText, componentName, documentsForVehicle, kbModels, measuringPoint, modelsForVehicle,
 } from './legacy.js';
 import { bmkDocuments, bmkPageFinder } from './bmk-pages.js';
+import { fusesFor } from './fuses.js';
 import { partKind, partPage, traceSignal } from './schematic.js';
 
 /* ------------------------------------------------------------------ Text zerlegen */
@@ -435,17 +436,23 @@ export function helpFor(error) {
 const FUSE_TYPES = new Set(['versorgung', 'kurzschluss_masse', 'strom', 'unterbrechung']);
 const WIRING_TYPES = new Set(['kurzschluss_masse', 'kurzschluss_plus', 'unterbrechung', 'signal', 'strom', 'versorgung', 'temperatur', 'druck']);
 
+/** Schritt „Sicherung prüfen“ – bei Versorgungs-, Strom- und Unterbrechungsfehlern und bei LSB-Teilnehmern. */
+export function fuseStep(fuses, types, lsb, shortText = '') {
+  const f = fuses?.[0];
+  if (!f) return null;
+  // LSB-Teilnehmer: nur wenn er sich nicht (mehr) meldet – bei falscher Software o. Ä. hilft die Sicherung nicht
+  const lsbSilent = lsb && /meldet sich (zeitweise )?nicht|nicht mehr|nicht am Bus/i.test(shortText);
+  if (!lsbSilent && !types.some((t) => FUSE_TYPES.has(t.key)) && f.reason !== 'ausgang') return null;
+  if (lsb && !lsbSilent) return null;
+  return `Sicherung ${f.bmk}${f.rating ? ` (${f.rating})` : ''}${f.consumer ? ` – ${f.consumer}` : ''} prüfen: Sichtprüfung, Durchgang, Spannung auf beiden Seiten gegen Masse`;
+}
+
 /** Konkrete Schritte aus dem Leitungsweg im Schaltplan (Stecker und Bauteil mit Kennzeichen). */
 export function schematicSteps(trace, point, types) {
   if (!trace || trace.bus || !point) return [];
   if (types.length && !types.some((t) => WIRING_TYPES.has(t.key))) return [];
   const steps = [];
   const start = `${point.component}.${point.connector} Pin ${point.pin}`;
-  // Sicherung zuerst, wenn Versorgung, Strom oder Unterbrechung im Spiel sind
-  const fuse = trace.fuses?.[0];
-  if (fuse && types.some((t) => FUSE_TYPES.has(t.key))) {
-    steps.push(`Sicherung ${fuse.bmk}${fuse.rating ? ` (${fuse.rating})` : ''} prüfen: Sichtprüfung, Durchgang, Spannung auf beiden Seiten gegen Masse`);
-  }
   // Bauteil nur nennen, wenn der Weg eindeutig ist (ein bis zwei Kandidaten)
   const top = trace.parts[0];
   // Bauteile vom Leitungsende (nur Nähe im Plan) nur, wenn auch der Signaltext dazu passt
@@ -578,6 +585,9 @@ export function lsbComponents(db, model, participant) {
   return out;
 }
 
+// Fehler der Versorgung (nicht „Kurzschluss nach Versorgungsspannung“ – das ist ein Leitungsfehler)
+const SUPPLY_RE = /Versorgungsspannung (fehlt|zu (niedrig|hoch)|unterhalb|oberhalb|ausserhalb)|Spannung ausserhalb|Unterspannung|Ueberspannung|Spannungsversorgung/i;
+
 /** Name und Bereich eines Bauteils aus der BMK-Liste (deutsche Zeile bevorzugt). */
 function bmkInfo(db, model, bmk) {
   const c = db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND bmk IN (?, ?) AND (area IS NULL OR area != 'ADR')
@@ -638,7 +648,6 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
   if (trace) trace.parts = rankParts(trace.parts.map((p) => ({ ...p, ...bmkInfo(db, e.crane_model, p.bmk), kind: partKind(p.bmk) })),
     `${trace.label || ''} ${e.short_text || ''}`);
   if (trace) {
-    trace.fuses = trace.fuses.map((f) => ({ ...f, name: bmkInfo(db, e.crane_model, f.bmk).name, bmk_page: bmkPage(f.bmk) }));
     for (const p of trace.parts) p.bmk_page = bmkPage(p.bmk);
   }
   if (lsb) {
@@ -646,6 +655,22 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
       if (withTrace) c.page = partPage(db, e.crane_model, c.bmk);
       c.bmk_page = bmkPage(c.bmk, c.wagon);
     }
+  }
+  // Sicherungen: zuerst aus der Sicherungsbelegung (Steuergerät, Ausgang, Verbraucher), dazu die im Stromkreis gezeichneten
+  let fuses = [];
+  if (withTrace) {
+    fuses = fusesFor(db, e.crane_model, {
+      shortText: e.short_text,
+      label: trace?.label,
+      parts: [...(trace?.parts || []).map((p) => p.name || ''), ...(lsb?.components || []).map((c) => c.name || '')],
+      supply: SUPPLY_RE.test(e.short_text || ''),
+      lsbBus: lsb?.bus_no ?? null,
+    });
+    // direkt in der Leitung gezeichnete Sicherung, wenn die Sicherungsbelegung nichts liefert
+    for (const f of fuses.length ? [] : (trace?.fuses || []).filter((x) => x.via === 'leitung')) {
+      if (!fuses.some((x) => x.bmk === f.bmk)) fuses.push({ bmk: f.bmk, rating: f.rating, colour: null, consumer: null, reason: f.via === 'leitung' ? 'leitung' : 'blatt', sheet_key: f.sheet_key ?? null });
+    }
+    fuses = fuses.slice(0, 3).map((f) => ({ ...f, name: bmkInfo(db, e.crane_model, f.bmk).name, bmk_page: bmkPage(f.bmk) }));
   }
   // Knopf „Schaltplan“: im fahrzeugeigenen Plan die Seite, auf der der Pin wirklich steht
   // (Blattnummern weichen dort ab), sonst das Blatt aus dem Fehlertext im Modell-Plan
@@ -660,7 +685,7 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
   return {
     id: e.id, model: e.crane_model, code: e.code, short_text: e.short_text, long_text: e.long_text,
     connector: e.connector, sheet: e.sheet, lsb_address: e.lsb_address,
-    measuring_point: point ? { ...point, bmk_page: bmkPage(point.component) } : null, diagram_page_id: diagram, lsb, trace,
+    measuring_point: point ? { ...point, bmk_page: bmkPage(point.component) } : null, diagram_page_id: diagram, lsb, trace, fuses,
     components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
   };
 }
@@ -720,7 +745,8 @@ export function errorCard(db, e, schematic = null, { docs = null } = {}) {
   const details = errorDetails(db, e, schematic, { docs });
   const help = helpFor(e);
   // Schritte aus dem Schaltplan direkt nach den Herstellerschritten
-  const extra = schematicSteps(details.trace, details.measuring_point, help.types)
+  const extra = [fuseStep(details.fuses, help.types, details.lsb, e.short_text), ...schematicSteps(details.trace, details.measuring_point, help.types)]
+    .filter(Boolean)
     .filter((t) => !help.checklist.some((c) => c.text === t)).map((text) => ({ text, source: 'schaltplan' }));
   if (extra.length) {
     const at = help.checklist.filter((c) => c.source === 'hersteller').length;
@@ -768,6 +794,7 @@ export function markShared(cards) {
     for (const p of c.trace?.plugs || []) add(`stecker:${p.plug}`, `Zwischenstecker ${p.plug}`, c.code);
     for (const p of c.trace?.parts || []) add(`teil:${p.bmk}`, `Bauteil ${p.bmk}${p.name ? ` (${p.name})` : ''}`, c.code);
     for (const p of c.lsb?.components || []) add(`teil:${p.bmk}`, `Bauteil ${p.bmk}${p.name ? ` (${p.name})` : ''}`, c.code);
+    for (const f of c.fuses || []) add(`sicherung:${f.bmk}`, `Sicherung ${f.bmk}${f.rating ? ` (${f.rating})` : ''}`, c.code);
     if (c.measuring_point?.component) add(`gerät:${c.measuring_point.component}.${c.measuring_point.connector}`, `Stecker ${c.measuring_point.component}.${c.measuring_point.connector}`, c.code);
   }
   for (const c of cards) {

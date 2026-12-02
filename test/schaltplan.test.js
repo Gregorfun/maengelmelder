@@ -8,6 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import { openDb } from '../server/db.js';
 import { errorCard, errorDetails, markShared, rankParts } from '../server/repair-help.js';
 import { importSchematicIndex, partKind, traceSignal } from '../server/schematic.js';
+import { deviceOf, fusesFor, mentionsDevice, outputOf, outputsIn } from '../server/fuses.js';
 
 const M = 'LTM1090-4.2';
 let dir; let db;
@@ -64,6 +65,23 @@ const INDEX = {
       ],
       wires: { 1: [206, 90, 295] },
     },
+    {
+      // Sicherungsbelegung (Tabelle); die zweite Hälfte steht im Plan doppelt
+      page_no: 14,
+      tags: [],
+      pins: [],
+      fuses: [
+        { fuse: 'F442', rating: '5A', colour: 'LBN', text: 'LSB3' },
+        { fuse: 'F443', rating: '5A', colour: 'LBN', text: 'LSB1 / LSB5 GEBER OBERWAGEN / UNTERWAGEN' },
+        { fuse: 'F410', rating: '10A', colour: 'RD', text: 'LSB_BKE1 AUSGÄNGE ( A2.1; A2.2; A2.7-A2.11; A2.15 )' },
+        { fuse: 'F416', rating: '7,5A', colour: 'BN', text: 'LSB_BKE1 AUSGÄNGE ( A2.3; A2.4 )' },
+        { fuse: 'F44', rating: '10A', colour: 'RD', text: 'VERSORGUNG E/A-MODUL2 AUSGÄNGE' },
+        { fuse: 'F48', rating: '10A', colour: 'RD', text: 'E/A-MODUL 3+4 EIN' },
+        { fuse: 'F452', rating: '10A', colour: 'RD', text: 'ZENTRALSCHMIERUNG' },
+        { fuse: 'AF4.F23', rating: '20A', colour: 'YE', text: 'FENSTERHEBER RECHTS' },
+      ],
+    },
+    { page_no: 15, tags: [], pins: [], fuses: [{ fuse: 'F442', rating: '5A', colour: 'LBN', text: 'LSB3' }] },
   ],
 };
 
@@ -86,7 +104,7 @@ before(() => {
     db.prepare('INSERT INTO kb_pages_fts(rowid, text) VALUES (?, ?)').run(id, t);
   }
   const r = importSchematicIndex(db, INDEX);
-  assert.deepEqual(r, { pins: 13, tags: 12 });
+  assert.deepEqual(r, { pins: 13, tags: 12, fuses: 8 });
 });
 after(() => {
   db.close();
@@ -139,7 +157,6 @@ describe('Karte mit Schaltplan', () => {
     assert.equal(sources[0], 'hersteller');
     const steps = c.help.checklist.filter((s) => s.source === 'schaltplan').map((s) => s.text);
     assert.deepEqual(steps, [
-      'Sicherung F48 (5 A) prüfen: Sichtprüfung, Durchgang, Spannung auf beiden Seiten gegen Masse',
       'Leitung durchmessen (Zündung aus, Stecker abgezogen): A44.X3 Pin 6 → X233 Pin 5 → B50',
       'Zwischenstecker X233 (Blatt U-106) öffnen: Pin 5 auf Korrosion, Feuchtigkeit und festen Sitz prüfen',
       'Bauteil B50 (Winkelgeber Vorderachse) prüfen bzw. probeweise tauschen',
@@ -148,8 +165,9 @@ describe('Karte mit Schaltplan', () => {
     assert.ok(c.diagram_page_id);
     // Kennzeichen führen zur Seite der Original-BMK-Liste
     assert.equal(c.trace.parts[0].bmk_page.page_no, 90);
-    assert.equal(c.trace.fuses[0].name, 'Sicherung Lenkung');
-    assert.equal(c.trace.fuses[0].bmk_page, null);
+    // F48 ist nur auf dem Blatt gezeichnet – ohne Treffer in der Sicherungsbelegung keine Sicherung auf der Karte
+    assert.deepEqual(c.trace.fuses.map((x) => x.bmk), ['F48']);
+    assert.deepEqual(c.fuses, []);
   });
 
   test('ohne Leitungsverfolgung (lange Trefferliste) bleibt die Karte wie bisher', () => {
@@ -170,5 +188,41 @@ describe('Karte mit Schaltplan', () => {
     markShared([a, b, c]);
     assert.deepEqual(a.shared, [{ label: 'Zwischenstecker X233', codes: ['B'] }]);
     assert.deepEqual(c.shared, []);
+  });
+});
+
+describe('Sicherungsbelegung', () => {
+  const f = (shortText, extra = {}) => fusesFor(db, M, { shortText, ...extra }).map((x) => `${x.bmk} ${x.reason}`);
+
+  test('Steuergerät, Ausgang und Modulnummer erkennen', () => {
+    assert.deepEqual(deviceOf('LSB-BKE1: Schaltausgang A2.9 offen'), { letters: 'lsbbke', number: '1' });
+    assert.deepEqual(deviceOf('LSB-EA 4: Digitaleingang'), { kind: 'ea', number: '4' });
+    assert.deepEqual(deviceOf('Meisterschalter2: Schaltausgang A11'), { letters: 'lsbams', number: '2' });
+    assert.ok(mentionsDevice('LSB_UEA-A1 AUSGÄNGE ( A0 - A3 )', deviceOf('LSB-UEA1: x')));
+    assert.ok(mentionsDevice('E/A-MODUL 3+4 EIN', deviceOf('LSB-EA 4: x')));
+    assert.ok(!mentionsDevice('E/A-MODUL 3+4 EIN', deviceOf('LSB-EA 2: x')));
+    assert.deepEqual(outputOf('Schaltausgang A2.9 offen'), { group: 2, n: 9 });
+    assert.equal(outputsIn('LSB_BKE1 AUSGÄNGE ( A2.1; A2.7-A2.11 )').length, 6);
+  });
+
+  test('Ausgang in der Liste → genau diese Sicherung', () => {
+    assert.deepEqual(f('LSB-BKE1: Schaltausgang A2.9 offen, zu geringe Last'), ['F410 ausgang']);
+    assert.deepEqual(f('LSB-BKE1: Schaltausgang A2.4 Kurzschluss'), ['F416 ausgang']);
+    assert.deepEqual(f('LSB-EA 2: Schaltausgang A0.5 Kurzschluss nach Masse'), ['F44 ausgang']);
+  });
+
+  test('LSB-Teilnehmer → Sicherung des LSB-Strangs', () => {
+    assert.deepEqual(f('LSB-BSE1: LSBC Teilnehmer Adr. 16 meldet sich nicht', { lsbBus: 3 }), ['F442 lsb']);
+    assert.deepEqual(f('LSB-BSE1: LSBE Teilnehmer Adr. 2 meldet sich nicht', { lsbBus: 5 }), ['F443 lsb']);
+  });
+
+  test('Versorgung des Moduls nur bei Versorgungs- oder Kommunikationsfehlern', () => {
+    assert.deepEqual(f('LSB-EA 4: Versorgungsspannung fehlt', { supply: true }), ['F48 steuergeraet']);
+    assert.deepEqual(f('LSB-EA 4: Bedienung Lenkung verhindert'), []);
+  });
+
+  test('Verbraucher über den Namen, Halter-Kennzeichen wird abgeschnitten', () => {
+    assert.deepEqual(f('LSB-EA 1: Schaltausgang A0.3 Zentralschmierung Kurzschluss'), ['F452 verbraucher']);
+    assert.deepEqual(f('Fensterheber: Motor blockiert', { label: 'FENSTERHEBER RECHTS' }), ['F23 verbraucher']);
   });
 });

@@ -25,7 +25,8 @@ PIN_RE = re.compile(r'^[0-9]{1,3}[A-Z]?$|^[A-Z][0-9]{0,2}$')
 REF_RE = re.compile(r'^/(\d{1,3})\.([A-F])(\d)$')
 WORD_RE = re.compile(r'^[A-ZÄÖÜ][A-ZÄÖÜß0-9/()\-.,+ ]*$')
 SHIFT = 29
-UMLAUT_FIX = {'b': 'Ä', '\x81': 'ü'}  # verschobene Umlaute, soweit bekannt
+# Umlaute landen nach dem Verschieben auf Steuerzeichen (aus den Plänen ermittelt)
+UMLAUT_FIX = {'\x7f': 'Ä', '\x84': 'Ö', '\x85': 'Ü', '\x89': 'ä', '\x9e': 'ü'}
 
 
 def decode(text):
@@ -33,10 +34,9 @@ def decode(text):
     for ch in text:
         if ch == ' ':
             out.append(' ')
-        elif ch in UMLAUT_FIX:
-            out.append(UMLAUT_FIX[ch])
         else:
-            out.append(chr(ord(ch) + SHIFT) if ord(ch) + SHIFT < 0x110000 else ch)
+            c = chr(ord(ch) + SHIFT) if ord(ch) + SHIFT < 0x110000 else ch
+            out.append(UMLAUT_FIX.get(c, c))
     return ''.join(out)
 
 
@@ -142,6 +142,47 @@ def wire_of(runs, x0, y):
     return best[1] if best else None
 
 
+FUSE_RE = re.compile(r'^-?(?:A?F\d{1,4})(?:\.F\d{1,3})?$')
+RATING_RE = re.compile(r'^\d{1,3}(?:[.,]\d)?A$')
+
+
+def fuse_table(words):
+    """Sicherungsbelegung: Tabelle „BESCHREIBUNG SICHERUNG | BMK | WERT | FARBE“ (oft zweispaltig).
+    Ergebnis: [{fuse, rating, colour, text}] – eine Zeile je Verbraucher."""
+    heads = [w for w in words if w['t'] == 'BMK']
+    values = [w for w in words if w['t'] == 'WERT']
+    if not heads or not values:
+        return []
+    rows = []
+    for h in heads:
+        v = min(values, key=lambda w: abs(w['x'] - h['x']))
+        if not (0 < v['x'] - h['x'] < 120) or abs(v['y'] - h['y']) > 3:
+            continue
+        colour_x = v['x'] + (v['x'] - h['x']) * 0.8
+        # Beschreibung steht links vom BMK: ab der Farbspalte der Tabellenhälfte davor bzw. ab dem Rahmen
+        left = [o for o in heads if o['x'] < h['x'] - 50]
+        desc_from = (max(o['x'] for o in left) + (v['x'] - h['x']) * 1.8 + 40) if left else 45
+        cells = {}
+        for w in words:
+            if w['y'] <= h['y'] + 4 or w['x'] > colour_x + 60 or w['x'] < desc_from:
+                continue
+            if w['x'] > h['x'] + 260:
+                continue
+            key = round(w['y'] / 3)
+            cells.setdefault(key, []).append(w)
+        for key in sorted(cells):
+            line = cells[key]
+            fuse = next((w for w in line if abs(w['x'] - h['x']) < 25 and FUSE_RE.match(w['t'])), None)
+            if not fuse:
+                continue
+            rating = next((w['t'] for w in line if abs(w['x'] - v['x']) < 25 and RATING_RE.match(w['t'])), None)
+            colour = next((w['t'] for w in line if abs(w['x'] - colour_x) < 30 and re.fullmatch(r'[A-Z]{2,3}', w['t'])), None)
+            text = ' '.join(w['t'] for w in sorted(line, key=lambda w: w['x']) if w['x'] < h['x'] - 10).strip()
+            if text:
+                rows.append({'fuse': fuse['t'].lstrip('-'), 'rating': rating, 'colour': colour, 'text': text[:120]})
+    return rows
+
+
 def index_page(page):
     width, height = page.rect.width, page.rect.height
     words = choose_encoding(page_words(page))
@@ -198,7 +239,8 @@ def index_page(page):
         x, i = key.split(':')
         y0, y1 = runs[float(x)][int(i)]
         wires[num] = [float(x), round(y0, 1), round(y1, 1)]
-    return {'width': round(width), 'height': round(height), 'tags': tags, 'pins': pins, 'wires': wires}
+    return {'width': round(width), 'height': round(height), 'tags': tags, 'pins': pins, 'wires': wires,
+            'fuses': fuse_table(words)}
 
 
 def main():
@@ -212,7 +254,7 @@ def main():
         pages = []
         for i, page in enumerate(doc):
             p = index_page(page)
-            if p['tags']:
+            if p['tags'] or p['fuses']:
                 pages.append({'page_no': i + 1, **p})
         out.append({'crane_model': model, 'document': document, 'pages': pages})
         print(f'{model} {document}: {len(pages)} Seiten, {sum(len(p["pins"]) for p in pages)} Pins, '

@@ -18,7 +18,7 @@ const config = readConfig();
 const db = openDb(config.dbFile);
 const docs = JSON.parse(fs.readFileSync(file, 'utf8'));
 for (const doc of docs) {
-  const { pins, tags } = importSchematicIndex(db, doc);
-  console.log(`${doc.crane_model} ${doc.document}: ${doc.pages.length} Seiten, ${pins} Pins, ${tags} Kennzeichen`);
+  const { pins, tags, fuses } = importSchematicIndex(db, doc);
+  console.log(`${doc.crane_model} ${doc.document}: ${doc.pages.length} Seiten, ${pins} Pins, ${tags} Kennzeichen, ${fuses} Sicherungszuordnungen`);
 }
 db.close();
