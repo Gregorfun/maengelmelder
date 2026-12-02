@@ -420,8 +420,22 @@ async function mountFile(root, route, ctx, vehicleId) {
   }
 
   async function renderFehlercodes() {
-    const data = await api(`/vehicles/${vehicleId}/kb/errors?q=${encodeURIComponent(state.errorQ)}`);
+    const [data, { documents }] = await Promise.all([
+      api(`/vehicles/${vehicleId}/kb/errors?q=${encodeURIComponent(state.errorQ)}`),
+      api(`/vehicles/${vehicleId}/kb/docs`),
+    ]);
+    // Original-Fehlercodelisten des Herstellers (LEC, Dokumente „fehlercodeliste-…“)
+    const originals = documents.filter((d) => d.document.startsWith('fehlercodeliste'));
     setHtml(body, html`
+      ${originals.length ? html`<h2 class="section-title">Original-Fehlercodeliste</h2>
+        <div class="doc-grid">${originals.map((d) => html`<div class="card doc-card">
+          <strong>${d.title}</strong>
+          <span class="muted small">${d.model} · ${d.pages} Seiten</span>
+          <div class="row">
+            <button class="btn btn-sm" data-action="page" data-id="${d.first_page_id}">Öffnen</button>
+            ${d.has_pdf ? html`<a class="btn btn-sm" href="/api/kb/pages/${d.first_page_id}/pdf" target="_blank" rel="noopener">PDF öffnen</a>` : ''}
+          </div></div>`)}</div>
+        <h2 class="section-title">Fehlercode suchen</h2>` : ''}
       <form class="toolbar" data-form="errors" role="search">
         <input type="search" name="q" value="${state.errorQ}" placeholder="Fehlercode (z. B. 1A486C) oder Stichwort" aria-label="Fehlercode suchen" autocapitalize="characters">
         <button class="btn" type="submit">Suchen</button>
@@ -505,7 +519,7 @@ async function mountFile(root, route, ctx, vehicleId) {
       file.counts.messages ? api(`/vehicles/${vehicleId}/kb/messages?q=${encodeURIComponent(state.msgQ)}`) : { messages: [] },
     ]);
     // Schaltpläne und Original-BMK-Listen haben eigene Reiter (Schaltplan, Bauteile)
-    const manuals = documents.filter((d) => !d.document.startsWith('schaltplan') && !d.document.startsWith('bauteilliste'));
+    const manuals = documents.filter((d) => !/^(schaltplan|bauteilliste|fehlercodeliste)/.test(d.document));
     let hits = null;
     if (state.docQ) hits = (await api(`/vehicles/${vehicleId}/kb/search?q=${encodeURIComponent(state.docQ)}&doc=${encodeURIComponent(state.docScope)}`)).hits;
     setHtml(body, html`
@@ -513,7 +527,7 @@ async function mountFile(root, route, ctx, vehicleId) {
         <input type="search" name="q" value="${state.docQ}" placeholder="Volltextsuche in Handbüchern (z. B. Abstützung Druck)" aria-label="Handbücher durchsuchen">
         <select name="doc" aria-label="Dokument">
           <option value="">alle Dokumente</option>
-          ${documents.filter((d) => !d.document.startsWith('bauteilliste')).map((d) => html`<option value="${d.model}/${d.document}" ${state.docScope === `${d.model}/${d.document}` ? html`selected` : ''}>${d.title}</option>`)}
+          ${documents.filter((d) => !/^(bauteilliste|fehlercodeliste)/.test(d.document)).map((d) => html`<option value="${d.model}/${d.document}" ${state.docScope === `${d.model}/${d.document}` ? html`selected` : ''}>${d.title}</option>`)}
         </select>
         <button class="btn" type="submit">Suchen</button>
       </form>

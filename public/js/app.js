@@ -26,7 +26,8 @@ const ROUTES = {
   dispo: { view: dispoView, roles: ['dispo', 'werkstatt'], label: 'Dispo', badge: true },
   kalender: { view: calendarView, roles: ['dispo', 'werkstatt'], label: 'Kalender' },
   pruefungen: { view: inspectionsView, roles: ['dispo', 'werkstatt'], label: 'Prüffristen', badge: true },
-  schulung: { view: trainingView, role: 'mechaniker', label: 'Schulung' },
+  // Werkstatt und Admins finden die Schulung als Reiter unter „Werkstatt“; Mechaniker haben keinen Werkstatt-Bereich
+  schulung: { view: trainingView, only: ['mechaniker'], label: 'Schulung' },
   verwaltung: { view: adminView, role: 'admin', label: 'Verwaltung' },
   konto: { view: accountView, roles: ['fahrer', 'werkstatt', 'dispo'], label: 'Konto', hidden: true },
   fahrzeug: { view: vehicleView, role: 'fahrer', label: 'Fahrzeug', hidden: true },

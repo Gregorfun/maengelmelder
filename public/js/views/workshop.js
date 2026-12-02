@@ -9,6 +9,7 @@ import {
   $, debounce, fmtAgo, fmtDateTime, fmtNum, fmtTime, fmtYmd, html, setHtml, store, toast,
 } from '../util.js';
 import { openOrderPanel } from './order-panel.js';
+import { renderTraining } from './training.js';
 
 const REFRESH_MS = 20_000;
 const TABS = [
@@ -16,6 +17,7 @@ const TABS = [
   { key: 'board', label: 'Auftragsboard' },
   { key: 'fahrzeuge', label: 'Fahrzeuge' },
   { key: 'archiv', label: 'Archiv' },
+  { key: 'schulung', label: 'Schulung' },
 ];
 
 /* ---------- Ton bei kritischen Meldungen (Web Audio, keine Datei nötig) */
@@ -128,6 +130,12 @@ export async function mount(root, route, ctx) {
 
   /* ---------- Tabs */
   async function loadTab({ force = false } = {}) {
+    if (tab === 'schulung') {
+      // feste Unterlagen – nur beim Öffnen des Reiters zeichnen, nicht bei jeder Aktualisierung
+      if (!force) return;
+      await renderTraining(body);
+      return;
+    }
     let data;
     if (tab === 'eingang') data = await api('/reports/inbox');
     else if (tab === 'board') data = await api('/orders/board');

@@ -37,3 +37,23 @@ export function bmkPageFinder(db, model, documents = DEFAULT_DOCS) {
     return cache.get(key);
   };
 }
+
+/** Original-Fehlercodelisten (LEC) eines Modells für ein Fahrzeug (fahrzeugeigene Fassung bevorzugt). */
+export function errorListDocuments(docs, model) {
+  const own = (docs || []).filter((d) => d.model === model && d.document.startsWith('fehlercodeliste')).map((d) => d.document);
+  return own.length ? own : ['fehlercodeliste'];
+}
+
+/** Seite der Original-Fehlercodeliste, auf der ein Code steht: { page_id, page_no, title } oder null. */
+export function errorListPage(db, model, code, documents = ['fehlercodeliste']) {
+  if (!/^[0-9A-F]{6}$/i.test(code || '')) return null;
+  try {
+    const row = db.prepare(`
+      SELECT p.id, p.page_no, p.document_title AS title FROM kb_pages_fts JOIN kb_pages p ON p.id = kb_pages_fts.rowid
+      WHERE kb_pages_fts MATCH ? AND p.crane_model = ? AND p.document IN (${documents.map(() => '?').join(',')})
+      ORDER BY p.page_no LIMIT 1`).get(`"${code}"`, model, ...documents);
+    return row ? { page_id: row.id, page_no: row.page_no, title: row.title } : null;
+  } catch {
+    return null;
+  }
+}

@@ -226,3 +226,16 @@ describe('Sicherungsbelegung', () => {
     assert.deepEqual(f('Fensterheber: Motor blockiert', { label: 'FENSTERHEBER RECHTS' }), ['F23 verbraucher']);
   });
 });
+
+describe('Original-Fehlercodeliste', () => {
+  test('Import ersetzt das Dokument, Karte verlinkt die Seite mit dem Code', async () => {
+    const { replaceDocument } = await import('../scripts/handbuch-import.js');
+    assert.equal(replaceDocument(db, M, 'fehlercodeliste', 'LICCON Fehlercodeliste (Original)', ['Inhalt', 'A4CD01 x', 'A4CE03 LSB-EA 4: Digitaleingang E0.1']), 3);
+    // zweiter Import ersetzt statt anzuhängen
+    assert.equal(replaceDocument(db, M, 'fehlercodeliste', 'LICCON Fehlercodeliste (Original)', ['Inhalt', 'A4CE02', 'A4CE03 LSB-EA 4']), 3);
+    assert.equal(db.prepare(`SELECT COUNT(*) FROM kb_pages WHERE document = 'fehlercodeliste'`).pluck().get(), 3);
+    const c = errorCard(db, ERR);
+    assert.equal(c.error_list_page.page_no, 3);
+    assert.equal(c.error_list_page.title, 'LICCON Fehlercodeliste (Original)');
+  });
+});

@@ -19,7 +19,8 @@
     "sync:plattform": "node scripts/sync-plattform.js",
     "uebernahme": "node scripts/uebernahme.js",
     "benutzer:zusammenfuehren": "node scripts/benutzer-zusammenfuehren.js",
-    "schaltplan:import": "node scripts/schaltplan-import.js"
+    "schaltplan:import": "node scripts/schaltplan-import.js",
+    "handbuch:import": "node scripts/handbuch-import.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

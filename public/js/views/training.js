@@ -7,14 +7,28 @@ import { openPageViewer } from './page-viewer.js';
 
 export const instanceKey = () => 'schulung';
 
+/** Eigene Seite (für Mechaniker, die keinen Werkstatt-Bereich haben). */
 export async function mount(root) {
-  const state = { q: '', doc: '' };
   setHtml(root, html`<section class="page">
       <div class="page-head"><h1>Schulung</h1></div>
-      <p class="small muted">Schulungsunterlagen der Hersteller – gelten für alle Fahrzeuge der jeweiligen Marke.</p>
-      <div id="tr-body"><p class="loading">Wird geladen …</p></div>
+      <div id="tr-host"></div>
     </section>`);
-  const body = $('#tr-body', root);
+  await renderTraining($('#tr-host', root));
+  return { update() {}, unmount() {} };
+}
+
+/**
+ * Inhalt der Rubrik in einen Container zeichnen (eigene Seite oder Reiter „Schulung“ in der Werkstatt).
+ * Die Ereignisse hängen an einem eigenen inneren Element – beim Reiterwechsel verschwinden sie mit ihm.
+ */
+export async function renderTraining(container) {
+  const state = { q: '', doc: '' };
+  setHtml(container, html`<div class="training">
+      <p class="small muted">Schulungsunterlagen der Hersteller – gelten für alle Fahrzeuge der jeweiligen Marke.</p>
+      <div class="tr-body"><p class="loading">Wird geladen …</p></div>
+    </div>`);
+  const root = $('.training', container);
+  const body = $('.tr-body', root);
   const { groups } = await api('/kb/training');
   const all = groups.flatMap((g) => g.documents);
 
@@ -80,5 +94,4 @@ export async function mount(root) {
   });
 
   await render();
-  return { update() {}, unmount() {} };
 }

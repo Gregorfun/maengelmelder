@@ -8,7 +8,7 @@ import { HttpError, oneOf, text } from './http.js';
 import {
   bmkRefs, codesInText, componentName, documentsForVehicle, kbModels, measuringPoint, modelsForVehicle,
 } from './legacy.js';
-import { bmkDocuments, bmkPageFinder } from './bmk-pages.js';
+import { bmkDocuments, bmkPageFinder, errorListDocuments, errorListPage } from './bmk-pages.js';
 import { fusesFor } from './fuses.js';
 import { partKind, partPage, traceSignal } from './schematic.js';
 
@@ -668,6 +668,7 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
     id: e.id, model: e.crane_model, code: e.code, short_text: e.short_text, long_text: e.long_text,
     connector: e.connector, sheet: e.sheet, lsb_address: e.lsb_address,
     measuring_point: point ? { ...point, bmk_page: bmkPage(point.component) } : null, diagram_page_id: diagram, lsb, trace, fuses,
+    error_list_page: errorListPage(db, e.crane_model, e.code, errorListDocuments(docs, e.crane_model)),
     components: components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
   };
 }

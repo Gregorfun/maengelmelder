@@ -157,7 +157,8 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
     : html`<p class="small muted">Zu diesem Code gibt es keine Prüfschritte.</p>`}
 
     ${e.components?.length ? html`<div class="chips-static">${e.components.map((c) => html`<span class="chip-static" title="${c.area || ''}">${bmkLink(c.bmk, c.bmk_page, act)} ${c.name}</span>`)}</div>` : ''}
-    ${e.diagram_page_id || e.manual_pages?.length ? html`<div class="rc-actions">
+    ${e.diagram_page_id || e.manual_pages?.length || e.error_list_page ? html`<div class="rc-actions">
+      ${e.error_list_page ? btn('page', e.error_list_page.page_id, `📄 Originalliste S. ${e.error_list_page.page_no}`) : ''}
       ${e.diagram_page_id ? btn('page', e.diagram_page_id, `📐 Schaltplan${mp?.sheet_key || e.trace?.sheet_key ? ` Blatt ${mp?.sheet_key || e.trace.sheet_key}` : ''}`) : ''}
       ${(e.manual_pages || []).map((p) => btn('page', p.id, `📖 ${p.title} S. ${p.page_no}`))}
     </div>` : ''}

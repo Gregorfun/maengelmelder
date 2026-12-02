@@ -441,9 +441,13 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   „Fehler danach weg?“. Beim nächsten Auftrag mit demselben Code und Kranmodell steht oben auf der Karte z. B.
   „Stecker am Geber korrodiert – 3×, 3× danach behoben“. Dazu Einträge der Reparaturhistorie, die den Code nennen.
 - **Handbuchseiten:** Stichwortsuche im Diagnosehandbuch des Modells. Schulungsunterlagen stehen nicht auf der Karte.
-- **Rubrik „Schulung“** (Navigation, ab Mechaniker): Schulungsunterlagen der Hersteller (LICCON-Test-/Einstellprogramme,
-  Lenkung, SCR, Wegfahrsperre, Allison …) nach Hersteller gegliedert, mit Volltextsuche (`GET /api/kb/training`,
-  `/api/kb/training/search`). Sie gelten für alle Fahrzeuge und stehen deshalb nicht mehr in den Handbüchern jedes Fahrzeugs.
+- **Rubrik „Schulung“** (Werkstatt → Reiter „Schulung“; Mechaniker haben dafür einen eigenen Navigationspunkt):
+  Schulungsunterlagen der Hersteller (LICCON-Test-/Einstellprogramme, Lenkung, SCR, Wegfahrsperre, Allison …) nach
+  Hersteller gegliedert, mit Volltextsuche (`GET /api/kb/training`, `/api/kb/training/search`). Sie gelten für alle
+  Fahrzeuge und stehen deshalb nicht in den Handbüchern jedes Fahrzeugs.
+- **Original-Fehlercodeliste:** Der Reiter „Fehlercodes“ der Fahrzeugakte zeigt die Original-LEC des Herstellers
+  (Dokument `fehlercodeliste`, fahrzeugeigen `fehlercodeliste-<Nr>`); jede Karte hat „📄 Originalliste S. …“ mit der Seite,
+  auf der der Code steht. Übernahme eines PDF: `npm run handbuch:import -- <Modell> <Dokument> "<Titel>" <datei.pdf>`.
 - **LSB-Teilnehmer aus der BMK-Liste:** Meldet ein Steuergerät einen Busteilnehmer („LSBC Teilnehmer Adr. 30“),
   sucht die Karte in der BMK-Liste des Modells das Bauteil mit dieser Adresse (Buchstabe → Busnummer: LSBA = LSB1,
   LSBB = LSB2 …) und zeigt es als betroffenes Bauteil, z. B. „N901 Längengeber Telezylinder“. Stecker/Pin im
