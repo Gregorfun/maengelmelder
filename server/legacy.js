@@ -311,7 +311,9 @@ export function componentName(c) {
 
 /** Blatt-Titel aus dem Seitentext eines Schaltplans (erste Zeile). */
 export function sheetTitle(text) {
-  const first = String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+  // erste Zeile mit Wörtern (bei eingescannten Plänen stehen davor oft nur Rasterziffern)
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const first = lines.find((l) => /[A-Za-zÄÖÜäöü]{3,}/.test(l)) || lines[0] || '';
   return first.length > 140 ? `${first.slice(0, 137)}…` : first;
 }
 

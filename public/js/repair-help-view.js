@@ -123,7 +123,7 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
       ${mp ? html`<dt>${lsb ? 'Meldet (Busanschluss)' : e.trace ? 'Meldet' : 'Messpunkt'}</dt><dd>${lsb || e.trace ? 'Steuergerät' : 'Bauteil'} ${bmkLink(mp.component, mp.bmk_page, act)}, Stecker ${mp.connector}${mp.pin ? html`, Pin ${mp.pin}` : ''}${mp.sheet ? html` – ${mp.wagon}, Blatt ${mp.sheet}, Feld ${mp.field}` : ''}</dd>`
         : h.location ? html`<dt>Steuergerät / Ort</dt><dd class="mono">${h.location}</dd>` : ''}
       ${e.connector ? html`<dt>Stecker</dt><dd>${e.connector}</dd>` : ''}
-      ${e.sheet ? html`<dt>Schaltplan-Blatt</dt><dd>${e.sheet}</dd>` : ''}
+      ${e.sheet ? html`<dt>${/^[OU]?-?\d/.test(e.sheet) ? 'Schaltplan-Blatt' : 'Quelle'}</dt><dd>${e.sheet}</dd>` : ''}
       ${e.lsb_address && !lsb ? html`<dt>LSB-Adresse</dt><dd>${e.lsb_address}</dd>` : ''}
       ${h.service_ref ? html`<dt>Servicenummer</dt><dd class="mono">${h.service_ref}</dd>` : ''}
       ${e.fuses?.length ? html`<dt>${e.fuses.length > 1 ? 'Sicherungen' : 'Sicherung'}</dt><dd><ul class="plain">${e.fuses.map((f) => html`<li>${bmkLink(f.bmk, f.bmk_page, act)}

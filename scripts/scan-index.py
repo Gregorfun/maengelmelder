@@ -54,6 +54,19 @@ def page_text(words):
     return '\n'.join(' '.join(w['t'] for w in sorted(ws, key=lambda w: w['x'])) for ws in ordered)
 
 
+def sheet_title(words, width, height):
+    """Blatt-Überschrift: Klartext in der Legendenzeile über dem Schriftfeld (z. B. „ABBLENDLICHT/FERNLICHT LUFTTROCKNER“)."""
+    band = [w for w in words if height * 0.83 < w['y'] < height * 0.905 and w['x'] < width * 0.97
+            and re.search(r'[A-Za-zÄÖÜ]{3,}', w['t'])]
+    band.sort(key=lambda w: (w['y'] // 40, w['x']))
+    # nur die deutsche (obere) Zeile der zweisprachigen Legende: Wörter oberhalb der englischen Zeile
+    if band:
+        top = min(w['y'] for w in band)
+        band = [w for w in band if w['y'] < top + height * 0.025]
+    title = ' '.join(w['t'] for w in band).replace('—', '-')
+    return title[:140]
+
+
 def grid(words, width, height):
     """Spalten (oben 1…15/1…8) und Zeilen (links A…F) aus den Randbeschriftungen; sonst gleichmäßig."""
     cols = {}
@@ -99,7 +112,7 @@ def main():
             doc['pages'].append({
                 'page_no': len(doc['pages']) + 1,
                 'sheet_key': f'{wagon}-{i + 1}' if wagon in ('U', 'O') else None,
-                'text': page_text(words),
+                'text': '\n'.join(x for x in [sheet_title(words, p['w'], p['h']), page_text(words)] if x),
                 'tags': tags, 'pins': [], 'wires': {},
             })
         print(f'{model} {document}: {path} → {i + 1} Seiten', file=sys.stderr)
