@@ -300,7 +300,7 @@ async function mountFile(root, route, ctx, vehicleId) {
         ${data.can_edit ? html`<button class="btn btn-primary" data-action="insp-new">+ Prüffrist</button>` : ''}
         ${hours ? html`<span class="small muted">Zuletzt bekannter Betriebsstundenstand: <strong>${fmtNum(hours.hours)} Bh</strong> (${fmtYmd(hours.date)})</span>` : ''}
       </div>
-      ${data.inspections.length ? inspectionTable(data.inspections, { showVehicle: false, canEdit: data.can_edit })
+      ${data.inspections.length ? inspectionTable(data.inspections, { showVehicle: false, canEdit: data.can_edit, canFinishEarly: data.can_finish_early })
         : html`<div class="card empty"><p>Für dieses Fahrzeug sind noch keine Prüffristen erfasst (UVV, Sachverständiger, HU, SP, Tacho, Wartung nach Betriebsstunden).</p></div>`}
       <p class="small muted">Prüfberichte als PDF unter „Dokumente“ ablegen (Art „Prüfbericht“). Erinnerung 30 Tage bzw. 50 Betriebsstunden vor Fälligkeit an Werkstattmeister und Admins, bei Überfälligkeit auch an die Dispo.</p>`);
   }

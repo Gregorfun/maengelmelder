@@ -438,6 +438,8 @@ table.data tr.inactive td { opacity: .55; }
   border: 0; border-radius: var(--radius); padding: 0; width: min(520px, calc(100vw - 1.5rem));
   background: var(--surface); color: var(--text); box-shadow: 0 20px 60px rgb(0 0 0 / .35);
 }
+.dlg-wide { width: min(1150px, calc(100vw - 1.5rem)); }
+.dlg-wide .dlg-body { max-height: 75vh; }
 .dlg::backdrop { background: rgb(0 0 0 / .45); }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1rem; border-bottom: 1px solid var(--border); }
 .dlg-head h2 { margin: 0; font-size: 1.15rem; }
@@ -704,3 +706,19 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .insp-filter { display: flex; gap: .5rem; align-items: center; }
 .insp-filter select { width: auto; flex: 0 1 auto; min-width: 0; }
 @media (max-width: 640px) { .insp-filter select { flex: 1 1 45%; } }
+
+/* Excel-Import der Prüffristen */
+.imp-root { display: grid; gap: .8rem; }
+.imp-top { align-items: end; }
+.imp-top > *, .imp-top select { min-width: 0; max-width: 100%; }
+.imp-map-wrap summary { cursor: pointer; padding: .2rem 0; }
+.imp-map select { width: 100%; min-width: 11rem; }
+.imp-map tr.imp-unused td { color: var(--muted, #6b7785); }
+.imp-sum { gap: .4rem; margin-bottom: .4rem; }
+.imp-sum .check { margin-left: auto; min-height: 0; }
+.imp-prev tr.imp-fehler td:first-child { box-shadow: inset 4px 0 0 var(--red); }
+.imp-prev tr.imp-neu td:first-child { box-shadow: inset 4px 0 0 var(--green); }
+.imp-prev tr.imp-aendern td:first-child { box-shadow: inset 4px 0 0 var(--primary); }
+.imp-prev tr.imp-gleich, .imp-prev tr.imp-aelter, .imp-prev tr.imp-doppelt { opacity: .7; }
+.imp-changes { margin: .2rem 0 0; padding-left: 1rem; }
+.imp-warn { color: var(--orange); margin-top: .2rem; }

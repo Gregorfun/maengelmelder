@@ -543,6 +543,21 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_inspection_log ON inspection_log(inspection_id, done_date DESC);
   `,
+  // v11: Excel-Import der Prüffristen mit Protokoll; undo = JSON mit angelegten IDs und vorherigen Werten (für „Rückgängig“)
+  `
+  CREATE TABLE inspection_imports (
+    id             INTEGER PRIMARY KEY,
+    file_name      TEXT NOT NULL,
+    sheet          TEXT NOT NULL DEFAULT '',
+    created_count  INTEGER NOT NULL,
+    updated_count  INTEGER NOT NULL,
+    undo           TEXT NOT NULL,
+    created_by     INTEGER NOT NULL REFERENCES users(id),
+    created_at     TEXT NOT NULL,
+    undone_at      TEXT,
+    undone_by      INTEGER REFERENCES users(id)
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

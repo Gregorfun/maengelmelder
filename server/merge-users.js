@@ -13,6 +13,7 @@ export const USER_REFS = [
   ['dispo_requests', 'created_by'], ['appointments', 'created_by'], ['appointments', 'decided_by'],
   ['messages', 'user_id'], ['report_analyses', 'created_by'], ['repair_findings', 'created_by'],
   ['inspections', 'created_by'], ['inspection_log', 'created_by'],
+  ['inspection_imports', 'created_by'], ['inspection_imports', 'undone_by'],
 ];
 
 const RANK = { fahrer: 1, mechaniker: 2, werkstatt: 3, admin: 4 };

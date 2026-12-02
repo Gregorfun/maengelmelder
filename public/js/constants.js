@@ -101,6 +101,21 @@ export const INSPECTION_STATUS = [
 export const INSPECTION_WARN_DAYS = 30;
 export const INSPECTION_WARN_HOURS = 50;
 
+// Excel-Import der Prüffristen: Bedeutung einer Spalte. perKind = Wert gehört zu einer Prüfungsart
+// (aus der Spalte „Art“ der Zeile oder fest, z. B. Spalte „HU fällig“).
+export const INSPECTION_IMPORT_FIELDS = [
+  { key: '', label: '– nicht übernehmen –' },
+  { key: 'vehicle', label: 'Fahrzeug (Nr., Kennzeichen, Name)' },
+  { key: 'kind', label: 'Art der Prüfung' },
+  { key: 'last_date', label: 'Letzte Prüfung (Datum)', perKind: true },
+  { key: 'due_date', label: 'Nächste Fälligkeit (Datum)', perKind: true },
+  { key: 'interval_months', label: 'Intervall (Monate)', perKind: true },
+  { key: 'last_hours', label: 'Bh bei letzter Prüfung', perKind: true },
+  { key: 'due_hours', label: 'Fällig bei Bh', perKind: true },
+  { key: 'interval_hours', label: 'Intervall (Bh)', perKind: true },
+  { key: 'notes', label: 'Bemerkung', perKind: true },
+];
+
 export const UNITS = ['Stk', 'l', 'kg', 'm', 'Satz', 'Paar', 'Pausch.'];
 
 export const MAX_FILES = 8;
