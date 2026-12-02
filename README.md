@@ -279,14 +279,14 @@ zurücksetzen.
   bei Nutzung).
 - Deaktivieren meldet die Person sofort ab; ihre Meldungen bleiben erhalten.
 
-**Fahrzeuge** (Verwaltung → Fahrzeuge → „Neues Fahrzeug“, für Werkstattleiter unter „Neue Fahrzeuge“)
+**Fahrzeuge** (Verwaltung → Fahrzeuge → „Neues Fahrzeug“; Werkstattleiter sehen in der Verwaltung nur diesen Reiter)
 - Interne Nr. (z. B. `K-07`, `L-11`, `P-02`), Bezeichnung, Kennzeichen, Typ (Kran/LKW/PKW).
 - Nicht mehr genutzte Fahrzeuge deaktivieren statt löschen (Historie bleibt).
 
 ### Neue Fahrzeuge einlesen
 
 Wer ein Fahrzeug anlegt (Recht „Neue Fahrzeuge anlegen“, Voreinstellung Werkstattleiter und Admin),
-bekommt eine **Checkliste der Unterlagen** (Menü „Neue Fahrzeuge“, `#/einlesen/<id>`):
+bekommt eine **Checkliste der Unterlagen** (`#/einlesen/<id>`; offene Checklisten und der Stand je Fahrzeug stehen unter Verwaltung → Fahrzeuge):
 
 | Typ | Pflicht | Optional |
 |---|---|---|

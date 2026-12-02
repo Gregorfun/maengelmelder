@@ -1,10 +1,9 @@
-// Neue Fahrzeuge einlesen: Liste der Jobs (#/einlesen) und Checkliste je Fahrzeug (#/einlesen/<id>).
+// Neues Fahrzeug einlesen: Checkliste je Fahrzeug (#/einlesen/<id>). Die Übersicht steht unter Verwaltung → Fahrzeuge.
 // Wer ein Fahrzeug anlegt, reicht hier die Unterlagen nach; die App bereitet sie auf wie bei den vorhandenen Fahrzeugen.
 import { api, upload } from '../api.js';
 import { ONBOARDING_DONE, ONBOARDING_MAX_MB, ONBOARDING_STATUS, labelOf } from '../constants.js';
 import { promptDialog } from '../dialog.js';
-import { editVehicleDialog } from '../vehicle-dialog.js';
-import { $, fmtAgo, fmtDateTime, fmtNum, fmtSize, html, setHtml, toast } from '../util.js';
+import { $, fmtDateTime, fmtNum, fmtSize, html, setHtml, toast } from '../util.js';
 
 export const instanceKey = (route) => route.parts.slice(0, 2).join('/');
 
@@ -39,47 +38,6 @@ function resultLine(d) {
   return html`<p class="small">✓ ${parts.join(' · ')}</p>`;
 }
 
-/* ------------------------------------------------------------------ Liste */
-
-async function mountList(root, ctx) {
-  setHtml(root, html`<section class="page wide">
-    <div class="page-head"><h1>Neue Fahrzeuge</h1>
-      <button class="btn btn-primary" data-action="new">+ Neues Fahrzeug</button></div>
-    <p class="muted small">Jedes neu angelegte Fahrzeug bekommt eine Checkliste der Unterlagen (Schaltplan, BMK-Listen, Fehlercodeliste,
-      Anleitungen, Fahrzeugschein …). Die App liest sie ein wie bei den vorhandenen Fahrzeugen – danach funktionieren Fahrzeugakte,
-      Schaltplan und Fehlercode-Hilfe auch für das neue Fahrzeug. Fehlt etwas, erinnert die App jeden Morgen.</p>
-    <div id="ob-list"><p class="loading">Wird geladen …</p></div>
-  </section>`);
-  const list = $('#ob-list', root);
-
-  async function load() {
-    const { jobs } = await api('/einlesen');
-    const open = jobs.filter((j) => !j.completed_at);
-    const done = jobs.filter((j) => j.completed_at);
-    const card = (j) => html`<a class="card ob-job" href="#/einlesen/${j.vehicle.id}">
-      <div class="ob-job-head"><span class="veh-no">${j.vehicle.number}</span>
-        <div class="grow"><strong>${j.vehicle.name}</strong>
-          <div class="muted small">${j.vehicle.type_label} · Modell ${j.model}${j.created_by ? ` · angelegt von ${j.created_by}` : ''} · ${fmtAgo(j.created_at)}</div></div>
-        ${j.busy ? html`<span class="badge badge-blue">wird aufbereitet</span>` : ''}
-        ${progressBar(j.progress)}</div>
-      ${j.open.length ? html`<p class="small ob-missing">Fehlt noch: ${j.open.join(', ')}</p>` : ''}</a>`;
-    setHtml(list, html`
-      ${open.length ? open.map(card) : html`<div class="card empty"><p>Keine offenen Fahrzeuge – alle Unterlagen sind eingelesen.</p></div>`}
-      ${done.length ? html`<details class="ob-done"><summary>Fertig eingelesen (${done.length})</summary>${done.map(card)}</details>` : ''}`);
-  }
-
-  root.addEventListener('click', async (e) => {
-    if (!e.target.closest('[data-action=new]')) return;
-    const r = await editVehicleDialog(null);
-    if (r?.vehicle) {
-      toast(`Fahrzeug ${r.vehicle.number} angelegt – jetzt die Unterlagen einlesen.`, 'ok', 5000);
-      location.hash = `#/einlesen/${r.vehicle.id}`;
-    }
-  });
-  await load();
-  return {};
-}
-
 /* ------------------------------------------------------------------ Checkliste */
 
 async function mountJob(root, vehicleId, ctx) {
@@ -88,7 +46,7 @@ async function mountJob(root, vehicleId, ctx) {
   const uploading = new Map(); // kind → Anteil 0..1
 
   setHtml(root, html`<section class="page">
-    <p><a href="#/einlesen">← Neue Fahrzeuge</a></p>
+    <p><a href="#/verwaltung/fahrzeuge">← Verwaltung · Fahrzeuge</a></p>
     <div id="ob-job"><p class="loading">Wird geladen …</p></div>
   </section>`);
   const host = $('#ob-job', root);
@@ -268,5 +226,7 @@ async function mountJob(root, vehicleId, ctx) {
 
 export async function mount(root, route, ctx) {
   const id = Number(route.parts[1]);
-  return Number.isInteger(id) && id > 0 ? mountJob(root, id, ctx) : mountList(root, ctx);
+  if (Number.isInteger(id) && id > 0) return mountJob(root, id, ctx);
+  location.replace('#/verwaltung/fahrzeuge'); // frühere Übersicht „Neue Fahrzeuge“
+  return {};
 }

@@ -7,10 +7,11 @@ import { $, html, setHtml, toast } from '../util.js';
 import { mountRoles } from './roles-matrix.js';
 import { editVehicleDialog } from '../vehicle-dialog.js';
 
+// need: wer den Reiter sieht (Werkstattleiter mit „Neue Fahrzeuge anlegen“ sehen nur „Fahrzeuge“)
 const SECTIONS = [
-  { key: 'benutzer', label: 'Benutzer' },
-  { key: 'rollen', label: 'Rollen & Rechte' },
-  { key: 'fahrzeuge', label: 'Fahrzeuge' },
+  { key: 'benutzer', label: 'Benutzer', need: ['verwaltung'] },
+  { key: 'rollen', label: 'Rollen & Rechte', need: ['verwaltung'] },
+  { key: 'fahrzeuge', label: 'Fahrzeuge', need: ['verwaltung', 'fahrzeuge_verwalten', 'fahrzeuge_anlegen'] },
 ];
 
 function randomPassword() {
@@ -32,8 +33,11 @@ export async function mount(root, route, ctx) {
   </section>`);
   const body = $('#admin-body', root);
 
+  const sections = SECTIONS.filter((s) => s.need.some((p) => ctx.has(p)));
+  const canManage = ctx.has('fahrzeuge_verwalten') || ctx.has('verwaltung');
+
   function renderNav() {
-    setHtml($('#subtabs', root), SECTIONS.map((s) => html`<a href="#/verwaltung/${s.key}" class="${s.key === section ? 'active' : ''}">${s.label}</a>`));
+    setHtml($('#subtabs', root), sections.map((s) => html`<a href="#/verwaltung/${s.key}" class="${s.key === section ? 'active' : ''}">${s.label}</a>`));
   }
 
   /* ---------- Benutzer */
@@ -179,16 +183,37 @@ export async function mount(root, route, ctx) {
 
   /* ---------- Fahrzeuge */
   async function loadVehicles() {
-    vehicles = (await api('/vehicles?all=1')).vehicles;
+    const [vs, ob] = await Promise.all([api('/vehicles?all=1'), api('/einlesen').catch(() => ({ jobs: [] }))]);
+    vehicles = vs.vehicles;
+    const jobs = new Map(ob.jobs.map((j) => [j.vehicle.id, j]));
+    const open = ob.jobs.filter((j) => !j.completed_at);
+    // Stand der Unterlagen (Checkliste „Neues Fahrzeug einlesen“) je Fahrzeug
+    const docsCell = (v) => {
+      const j = jobs.get(v.id);
+      if (!j) return '–'; // Bestandsfahrzeug; Einlesen bei Bedarf über die Fahrzeugakte
+      return j.completed_at
+        ? html`<a href="#/einlesen/${v.id}" class="small">✓ eingelesen</a>`
+        : html`<a href="#/einlesen/${v.id}" class="badge badge-orange" title="Fehlt: ${j.open.join(', ')}">${j.progress.done}/${j.progress.total}</a>`;
+    };
     setHtml(body, html`
       <div class="toolbar">
         <button class="btn btn-primary" data-action="new-vehicle">+ Neues Fahrzeug</button>
-        <button class="btn" data-action="import-fleet">⇪ Fuhrpark importieren (CSV)</button>
-        <a class="btn" href="/druck/qr-aufkleber" target="_blank" rel="noopener">🖨️ QR-Aufkleber drucken</a>
+        ${canManage ? html`<button class="btn" data-action="import-fleet">⇪ Fuhrpark importieren (CSV)</button>
+        <a class="btn" href="/druck/qr-aufkleber" target="_blank" rel="noopener">🖨️ QR-Aufkleber drucken</a>` : ''}
       </div>
+      ${open.length ? html`<section class="card ob-pending">
+        <h2 class="small-head">📥 Unterlagen einlesen – offen (${open.length})</h2>
+        <p class="muted small">Neu angelegte Fahrzeuge: Schaltplan, BMK-Listen, Fehlercodeliste, Anleitungen, Fahrzeugschein … nachreichen.
+          Die App liest sie ein wie bei den vorhandenen Fahrzeugen und erinnert jeden Morgen an Fehlendes.</p>
+        <ul class="link-list">${open.map((j) => html`<li>
+          <a href="#/einlesen/${j.vehicle.id}"><strong>${j.vehicle.number}</strong> ${j.vehicle.name}</a>
+          <span class="badge badge-orange">${j.progress.done}/${j.progress.total}</span>
+          ${j.busy ? html`<span class="badge badge-blue">wird aufbereitet</span>` : ''}
+          ${j.open.length ? html`<span class="small muted">fehlt: ${j.open.join(', ')}</span>` : ''}</li>`)}</ul>
+      </section>` : ''}
       ${vehicles.length === 0 ? html`<div class="card empty"><p>Noch keine Fahrzeuge angelegt.</p></div>` : html`
       <div class="table-wrap"><table class="data responsive">
-        <thead><tr><th>Nr.</th><th>Bezeichnung</th><th>Kennzeichen</th><th>Typ</th><th>Standort</th><th>Status</th><th>Aktiv</th><th>Aktionen</th></tr></thead>
+        <thead><tr><th>Nr.</th><th>Bezeichnung</th><th>Kennzeichen</th><th>Typ</th><th>Standort</th><th>Status</th><th>Aktiv</th><th>Unterlagen</th><th>Aktionen</th></tr></thead>
         <tbody>${vehicles.map((v) => html`<tr class="${v.active ? '' : 'inactive'}">
           <td data-label="Nr."><strong>${v.number}</strong></td>
           <td data-label="Bezeichnung">${v.name}</td>
@@ -197,14 +222,16 @@ export async function mount(root, route, ctx) {
           <td data-label="Standort">${v.location || '–'}</td>
           <td data-label="Status">${vehicleStatusBadge(v.status)}</td>
           <td data-label="Aktiv">${v.active ? 'ja' : 'nein'}</td>
+          <td data-label="Unterlagen">${docsCell(v)}</td>
           <td data-label="Aktionen"><div class="row">
-            <button class="btn btn-sm" data-action="edit-vehicle" data-id="${v.id}">Bearbeiten</button>
+            ${canManage ? html`<button class="btn btn-sm" data-action="edit-vehicle" data-id="${v.id}">Bearbeiten</button>` : ''}
             <a class="btn btn-sm" href="/api/vehicles/${v.id}/qr.svg" target="_blank" rel="noopener">QR</a>
-            <button class="btn btn-sm" data-action="toggle-vehicle" data-id="${v.id}">${v.active ? 'Deaktivieren' : 'Aktivieren'}</button>
+            ${canManage ? html`<button class="btn btn-sm" data-action="toggle-vehicle" data-id="${v.id}">${v.active ? 'Deaktivieren' : 'Aktivieren'}</button>` : ''}
           </div></td>
         </tr>`)}</tbody>
       </table></div>`}
-      <p class="muted small">Deaktivierte Fahrzeuge erscheinen nicht mehr in der Fahrer-App; ihre Meldungen und Aufträge bleiben erhalten.</p>`);
+      <p class="muted small">Deaktivierte Fahrzeuge erscheinen nicht mehr in der Fahrer-App; ihre Meldungen und Aufträge bleiben erhalten.
+        Die ID-Nr. eines deaktivierten Fahrzeugs kann neu vergeben werden, wenn die Fahrgestellnummer (FIN) eine andere ist.</p>`);
   }
 
   async function vehicleDialog(v) {
@@ -321,7 +348,7 @@ export async function mount(root, route, ctx) {
   });
 
   async function apply(r) {
-    section = SECTIONS.some((s) => s.key === r.parts[1]) ? r.parts[1] : 'benutzer';
+    section = sections.some((s) => s.key === r.parts[1]) ? r.parts[1] : sections[0].key;
     renderNav();
     setHtml(body, html`<p class="loading">Wird geladen …</p>`);
     try {

@@ -1,4 +1,4 @@
-// Dialog „Neues Fahrzeug“ / „Fahrzeug bearbeiten“ – genutzt in der Verwaltung und unter „Neue Fahrzeuge“.
+// Dialog „Neues Fahrzeug“ / „Fahrzeug bearbeiten“ (Verwaltung → Fahrzeuge).
 import { api } from './api.js';
 import { VEHICLE_TYPES } from './constants.js';
 import { formDialog } from './dialog.js';

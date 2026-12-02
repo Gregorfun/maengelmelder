@@ -18,7 +18,7 @@ Stand: 02.12.2026
 - [ ] **Prüftermine Krefeld – Rest:** 129 Fristen sind importiert (02.12.2026). Fünf Fahrzeuge der Liste fehlen in der App und wurden übersprungen:
       553 (Faymonville-Auflieger, SO-FB 1553), 1435 und 1436 (B.-Hänger), 99999 (Bühne Betrieb), 533 (PKW-Anhänger). Fahrzeuge anlegen, dann die Liste erneut importieren.
       Prüfen: Intervall „UVV durch Sachverständigen“ – App-Vorlage 48 Monate, Excel-Einstellung 12 Monate.
-- [ ] **Neue Fahrzeuge einlesen:** Die 5 fehlenden Fahrzeuge der Krefeld-Liste (553, 1435, 1436, 99999, 533) unter „Neue Fahrzeuge“ anlegen – die App fragt dann nach Schaltplan, BMK, Fehlercodeliste, Anleitungen und Fahrzeugschein. Bestandsfahrzeuge ohne Unterlagen (126, 174, LKW) bei Bedarf über Fahrzeugakte → „Unterlagen einlesen“.
+- [ ] **Neue Fahrzeuge einlesen:** Die 5 fehlenden Fahrzeuge der Krefeld-Liste (553, 1435, 1436, 99999, 533) unter Verwaltung → Fahrzeuge anlegen – die App fragt dann nach Schaltplan, BMK, Fehlercodeliste, Anleitungen und Fahrzeugschein. Bestandsfahrzeuge ohne Unterlagen (126, 174, LKW) bei Bedarf über Fahrzeugakte → „Unterlagen einlesen“.
 - [x] ~~Test-Meldungen ablehnen~~ – erledigt: alle Test-Meldungen/-Aufträge am 02.12.2026 gelöscht (Sicherung data/vor-reset-meldungen-20261202-1214.db), Testphase mit echten Meldungen läuft.
 - [ ] (alt) **Test-Meldungen ablehnen:** Die übernommenen Test-Meldungen am Fahrzeug MUSTER im Werkstatt-Eingang ablehnen.
 

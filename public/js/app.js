@@ -27,9 +27,11 @@ const ROUTES = {
   dispo: { view: dispoView, show: (h) => h('dispo_sehen'), label: 'Dispo', badge: true },
   kalender: { view: calendarView, show: (h) => h('dispo_sehen'), label: 'Kalender' },
   pruefungen: { view: inspectionsView, show: (h) => h('pruef_sehen'), label: 'Prüffristen', badge: true },
-  einlesen: { view: onboardingView, show: (h) => h('fahrzeuge_anlegen') || h('fahrzeuge_verwalten'), label: 'Neue Fahrzeuge', badge: true },
+  // Checkliste „Neues Fahrzeug einlesen“: kein eigener Menüpunkt, erreichbar über Verwaltung → Fahrzeuge (und Links)
+  einlesen: { view: onboardingView, show: (h) => h('fahrzeuge_anlegen') || h('fahrzeuge_verwalten'), label: 'Fahrzeug einlesen', hidden: true },
   schulung: { view: trainingView, show: (h) => h('akte_sehen') && !h('werkstatt_sehen'), label: 'Schulung' },
-  verwaltung: { view: adminView, show: (h) => h('verwaltung'), label: 'Verwaltung' },
+  // Werkstattleiter (Fahrzeuge anlegen) sehen dort nur den Reiter „Fahrzeuge“; Zähler = offene Unterlagen-Checklisten
+  verwaltung: { view: adminView, show: (h) => h('verwaltung') || h('fahrzeuge_verwalten') || h('fahrzeuge_anlegen'), label: 'Verwaltung', badge: true },
   konto: { view: accountView, show: () => true, label: 'Konto', hidden: true },
   fahrzeug: { view: vehicleView, show: () => true, label: 'Fahrzeug', hidden: true },
 };
@@ -99,12 +101,12 @@ async function refreshBadges() {
   if (!state.user || state.user.must_change_password) return;
   const dispoEl = topbar.querySelector('[data-badge=dispo]');
   const inspEl = topbar.querySelector('[data-badge=pruefungen]');
-  const obEl = topbar.querySelector('[data-badge=einlesen]');
+  const obEl = topbar.querySelector('[data-badge=verwaltung]');
   const jobs = [api('/messages/count'), dispoEl ? api('/dispo/counts') : null, inspEl ? api('/inspections/counts') : null,
     obEl ? api('/einlesen/counts') : null];
   const [mail, dispo, insp, ob] = await Promise.allSettled(jobs);
   if (obEl && ob.status === 'fulfilled' && ob.value) {
-    setBadge(obEl, ob.value.open, `${ob.value.open} neue(s) Fahrzeug(e) mit fehlenden Unterlagen`);
+    setBadge(obEl, ob.value.open, `${ob.value.open} Fahrzeug(e) mit fehlenden Unterlagen (Verwaltung → Fahrzeuge)`);
   }
   if (inspEl && insp.status === 'fulfilled' && insp.value) {
     const c = insp.value;
@@ -253,7 +255,7 @@ async function render() {
     return;
   }
 
-  renderTopbar(route.name);
+  renderTopbar(route.name === 'einlesen' ? 'verwaltung' : route.name); // Checkliste gehört zu Verwaltung → Fahrzeuge
   const ctx = { user: state.user, config: state.config, refreshUser, has, refreshBadges };
   const key = def.view.instanceKey ? def.view.instanceKey(route) : route.name;
   if (state.currentName === key && state.current?.update) {
