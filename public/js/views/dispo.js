@@ -44,8 +44,8 @@ async function downloadPdf(path, body, filename) {
 }
 
 export async function mount(root, route, ctx) {
-  const isWorkshop = ctx.user.role === 'werkstatt' || ctx.user.role === 'admin';
-  const isDispo = ctx.user.role === 'dispo' || ctx.user.role === 'admin';
+  const isWorkshop = ctx.user.perms.includes('dispo_werkstatt');
+  const isDispo = ctx.user.perms.includes('dispo_termine');
   let current = null; // geladener Bericht (Detail) oder Formulardaten
 
   async function apply(r) {

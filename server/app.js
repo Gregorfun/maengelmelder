@@ -16,6 +16,7 @@ import vehicleEditRoutes from './routes/vehicle-edit.js';
 import dispoRoutes from './routes/dispo.js';
 import messageRoutes from './routes/messages.js';
 import inspectionRoutes from './routes/inspections.js';
+import roleRoutes from './routes/roles.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -53,6 +54,7 @@ export function createApp({ config, db, logger = console, aiClient }) {
   api.use('/dispo', dispoRoutes(deps));
   api.use('/messages', messageRoutes(deps));
   api.use('/inspections', inspectionRoutes(deps));
+  api.use('/roles', roleRoutes(deps));
   api.use('/kb', kbRoutes(deps));
   api.use('/reports', reportRoutes(deps));
   api.use('/orders', orderRoutes(deps));

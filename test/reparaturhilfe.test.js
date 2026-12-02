@@ -116,7 +116,7 @@ before(async () => {
   for (const [u, r] of [['f1', 'fahrer'], ['meister', 'werkstatt'], ['m1', 'mechaniker']]) {
     ids[u] = Number(await createUser(db, config, { username: u, display_name: `Name ${u}`, role: r, password: 'passwort-123' }));
   }
-  db.prepare('UPDATE users SET is_meister = 1 WHERE id = ?').run(ids.meister);
+  db.prepare("UPDATE users SET role = 'werkstattleiter' WHERE id = ?").run(ids.meister);
   const now = new Date().toISOString();
   vid = db.prepare(`INSERT INTO vehicles (number, name, plate, type, active, created_at, updated_at)
     VALUES ('1003', 'Liebherr LTM 1090-4.2', 'KR-K 1003', 'kran', 1, ?, ?)`).run(now, now).lastInsertRowid;

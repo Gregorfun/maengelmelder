@@ -29,7 +29,7 @@ export default function authRoutes({ db, config, limiter }) {
     }
     const { token, expires } = createSession(db, user.id, config.sessionDays);
     setSessionCookie(res, config, token, expires);
-    res.json({ user: publicUser(user), config: clientConfig(config) });
+    res.json({ user: publicUser(user, db), config: clientConfig(config) });
   });
 
   r.post('/logout', (req, res) => {

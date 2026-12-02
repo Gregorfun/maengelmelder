@@ -178,7 +178,7 @@ export async function takeOver(db, { source, config, copyFiles = true, logger = 
     const userOr = (pid) => mapped('user', pid) ?? ensureSystem();
     const mechanicOf = (pid) => {
       const uid = mapped('user', pid);
-      return uid && db.prepare(`SELECT 1 FROM users WHERE id = ? AND role IN ('werkstatt','admin')`).get(uid) ? uid : null;
+      return uid && db.prepare(`SELECT 1 FROM users WHERE id = ? AND role IN ('werkstatt','werkstattleiter','admin')`).get(uid) ? uid : null;
     };
 
     /* ---------- Aufträge */

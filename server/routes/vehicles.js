@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import QRCode from 'qrcode';
-import { requireRole } from '../auth.js';
+import { requirePerm } from '../auth.js';
 import { HttpError, bool, id, notFound, number, oneOf, text, vehicleNumber } from '../http.js';
 import { getVehicle, listVehicles, nowIso } from '../services.js';
 import { importFleet } from '../fleet.js';
@@ -14,10 +14,11 @@ export function vehicleUrl(config, number) {
 
 export default function vehicleRoutes({ db, config }) {
   const r = Router();
-  const admin = requireRole('admin');
+  const admin = requirePerm('fahrzeuge_verwalten');
 
   // Fahrzeugliste nur für Werkstatt/Admin – Fahrer wählen per QR-Code oder Kennzeichen (/vehicles/lookup)
-  r.get('/', requireRole('werkstatt'), (req, res) => {
+  // Fahrzeugliste auch für Prüffristen-Bearbeiter (Auswahl beim Anlegen)
+  r.get('/', requirePerm('werkstatt_sehen', 'pruef_bearbeiten', 'fahrzeuge_verwalten'), (req, res) => {
     const includeInactive = bool(req.query.all);
     res.json({ vehicles: listVehicles(db, { includeInactive }) });
   });
@@ -93,7 +94,7 @@ export default function vehicleRoutes({ db, config }) {
   });
 
   // QR-Code als SVG (für Aufkleber)
-  r.get('/:id/qr.svg', requireRole('werkstatt'), async (req, res) => {
+  r.get('/:id/qr.svg', requirePerm('werkstatt_sehen', 'fahrzeuge_verwalten'), async (req, res) => {
     const v = db.prepare('SELECT number FROM vehicles WHERE id = ?').get(id(req.params.id, 'Fahrzeug'));
     if (!v) throw notFound('Fahrzeug');
     const svg = await QRCode.toString(vehicleUrl(config, v.number), {

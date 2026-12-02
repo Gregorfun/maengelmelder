@@ -55,7 +55,7 @@ export function locationInfo(loc) {
 export function reportMeta(r, { showReporter = true } = {}) {
   return html`<div class="rc-meta">
     <span title="${fmtDateTime(r.created_at)}">🕒 ${fmtDateTime(r.created_at)} (${fmtAgo(r.created_at)})</span>
-    ${showReporter ? html`<span>👤 ${r.reporter.name}</span>` : ''}
+    ${showReporter ? html`<span title="${r.reporter.guest ? 'Gemeldet ohne Anmeldung (QR-Code)' : ''}">👤 ${r.reporter.name}${r.reporter.guest ? html` <small class="muted">(QR)</small>` : ''}${r.reporter.phone ? html` · <a href="tel:${r.reporter.phone.replace(/[^\d+]/g, '')}">📞 ${r.reporter.phone}</a>` : ''}</span>` : ''}
     ${r.odometer_km !== null ? html`<span>🛣️ ${fmtNum(r.odometer_km)} km</span>` : ''}
     ${r.operating_hours !== null ? html`<span>⏱️ ${fmtNum(r.operating_hours)} Bh</span>` : ''}
     ${locationInfo(r.location)}

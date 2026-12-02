@@ -558,6 +558,50 @@ const MIGRATIONS = [
     undone_by      INTEGER REFERENCES users(id)
   );
   `,
+  // v12: Rolle „Werkstattleiter“ ersetzt den Haken „Werkstattmeister / Vertretung“ (users.is_meister entfällt);
+  // Rechte-Matrix: Abweichungen von der Voreinstellung je Rolle und Recht (allowed 0/1).
+  {
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE users_new (
+    id                    INTEGER PRIMARY KEY,
+    username              TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name          TEXT NOT NULL,
+    password_hash         TEXT NOT NULL,
+    role                  TEXT NOT NULL CHECK (role IN ('fahrer','mechaniker','werkstatt','werkstattleiter','dispo','admin')),
+    active                INTEGER NOT NULL DEFAULT 1,
+    must_change_password  INTEGER NOT NULL DEFAULT 0,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL,
+    email                 TEXT NOT NULL DEFAULT '',
+    telegram_chat_id      TEXT
+  );
+  INSERT INTO users_new (id, username, display_name, password_hash, role, active, must_change_password, created_at, updated_at,
+                         email, telegram_chat_id)
+    SELECT id, username, display_name, password_hash,
+           CASE WHEN role = 'werkstatt' AND is_meister = 1 THEN 'werkstattleiter' ELSE role END,
+           active, must_change_password, created_at, updated_at, email, telegram_chat_id FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+
+  CREATE TABLE role_permissions (
+    role        TEXT NOT NULL,
+    perm        TEXT NOT NULL,
+    allowed     INTEGER NOT NULL CHECK (allowed IN (0, 1)),
+    updated_by  INTEGER REFERENCES users(id),
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (role, perm)
+  );
+  `,
+  },
+  // v13: Melden ohne Anmeldung (QR-Code am Fahrzeug): Name und Telefon des Meldenden an der Meldung;
+  // Meldender ist das Systemkonto „qr-meldung“ (nicht anmeldbar).
+  `
+  ALTER TABLE reports ADD COLUMN guest_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE reports ADD COLUMN guest_phone TEXT NOT NULL DEFAULT '';
+  INSERT OR IGNORE INTO users (username, display_name, password_hash, role, active, must_change_password, created_at, updated_at)
+    VALUES ('qr-meldung', 'Meldung ohne Anmeldung', '!', 'fahrer', 0, 0, strftime('%Y-%m-%dT%H:%M:%fZ'), strftime('%Y-%m-%dT%H:%M:%fZ'));
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

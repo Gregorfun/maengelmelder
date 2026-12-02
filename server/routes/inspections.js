@@ -2,7 +2,7 @@
 // Lesen: Mechaniker, Werkstatt, Dispo, Admin. Anlegen, ändern, erledigen: Werkstatt und Admin.
 import { Router } from 'express';
 import multer from 'multer';
-import { hasRole, isMeister, requireRole } from '../auth.js';
+import { can, requirePerm } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
 import { INSPECTION_KINDS, find, keysOf } from '../../public/js/constants.js';
 import { addMonths, countInspections, getInspection, listInspections } from '../inspections.js';
@@ -13,16 +13,11 @@ import { decodeName } from '../uploads.js';
 
 const KIND_KEYS = keysOf(INSPECTION_KINDS);
 
-function requireReader(req, res, next) {
-  if (!req.user) throw new HttpError(401, 'Bitte melden Sie sich an.', 'UNAUTHENTICATED');
-  if (req.user.must_change_password) throw new HttpError(403, 'Bitte legen Sie zuerst ein neues Passwort fest.', 'PASSWORD_CHANGE_REQUIRED');
-  if (!hasRole(req.user, 'mechaniker') && req.user.role !== 'dispo') throw new HttpError(403, 'Für diese Aktion fehlt Ihnen die Berechtigung.', 'FORBIDDEN');
-  next();
-}
+const requireReader = requirePerm('pruef_sehen');
 
 export default function inspectionRoutes({ db }) {
   const r = Router();
-  const writer = requireRole('werkstatt');
+  const writer = requirePerm('pruef_bearbeiten');
 
   const load = (req) => {
     const row = db.prepare('SELECT * FROM inspections WHERE id = ?').get(id(req.params.id, 'Prüffrist'));
@@ -61,7 +56,7 @@ export default function inspectionRoutes({ db }) {
     if (status) list = list.filter((i) => (status === 'faellig' ? ['ueberfaellig', 'bald'].includes(i.status) : i.status === status));
     if (kind) list = list.filter((i) => i.kind === kind);
     if (type) list = list.filter((i) => i.vehicle.type === type);
-    res.json({ inspections: list, today: berlinDate(), can_edit: hasRole(req.user, 'werkstatt'), can_finish_early: isMeister(req.user) });
+    res.json({ inspections: list, today: berlinDate(), can_edit: can(req.user, 'pruef_bearbeiten'), can_finish_early: can(req.user, 'pruef_vorzeitig') });
   });
 
   /* ---------- Excel-Import (Werkstatt und Admin) */
@@ -110,8 +105,8 @@ export default function inspectionRoutes({ db }) {
     const vid = id(req.params.vid, 'Fahrzeug');
     const vehicle = db.prepare('SELECT id, number, name, type FROM vehicles WHERE id = ?').get(vid);
     if (!vehicle) throw notFound('Fahrzeug');
-    res.json({ vehicle, inspections: listInspections(db, { vehicleId: vid }), today: berlinDate(), can_edit: hasRole(req.user, 'werkstatt'),
-      can_finish_early: isMeister(req.user) });
+    res.json({ vehicle, inspections: listInspections(db, { vehicleId: vid }), today: berlinDate(), can_edit: can(req.user, 'pruef_bearbeiten'),
+      can_finish_early: can(req.user, 'pruef_vorzeitig') });
   });
 
   r.get('/:id/log', requireReader, (req, res) => {
@@ -161,8 +156,8 @@ export default function inspectionRoutes({ db }) {
   r.post('/:id/done', writer, (req, res) => {
     const row = load(req);
     const current = getInspection(db, row.id);
-    if (current.status === 'ok' && !isMeister(req.user)) {
-      throw new HttpError(403, 'Diese Prüfung ist noch nicht fällig. Vorzeitig als erledigt buchen dürfen nur der Werkstattleiter (Werkstattmeister bzw. Vertretung) und Admins.', 'FORBIDDEN');
+    if (current.status === 'ok' && !can(req.user, 'pruef_vorzeitig')) {
+      throw new HttpError(403, 'Diese Prüfung ist noch nicht fällig. Vorzeitig als erledigt buchen dürfen nur der Werkstattleiter und Admins.', 'FORBIDDEN');
     }
     const b = req.body ?? {};
     const doneDate = isoDate(b.done_date, 'Prüfdatum', { required: true });

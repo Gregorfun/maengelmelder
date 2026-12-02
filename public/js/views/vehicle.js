@@ -49,7 +49,7 @@ export async function mount(root, route, ctx) {
   }
   const vehicleId = Number(route.parts[1]);
   // Akte: Werkstatt bearbeitet, Mechaniker liest; Fahrer sehen die Fahrerseite
-  return ctx.can('mechaniker') ? mountFile(root, route, ctx, vehicleId) : mountDriver(root, vehicleId);
+  return ctx.has('akte_sehen') ? mountFile(root, route, ctx, vehicleId) : mountDriver(root, vehicleId);
 }
 
 /* ===================================================================== Fahrer */
@@ -111,7 +111,7 @@ async function mountFile(root, route, ctx, vehicleId) {
   });
 
   const v = () => file.vehicle;
-  setHtml(root, html`<section class="page wide ${ctx.can('werkstatt') ? '' : 'akte-readonly'}">
+  setHtml(root, html`<section class="page wide ${ctx.has('akte_bearbeiten') ? '' : 'akte-readonly'}">
     <div id="vf-head"></div>
     <nav class="tabs" id="vf-tabs" aria-label="Fahrzeugakte"></nav>
     <div id="vf-body"><p class="loading">Wird geladen …</p></div>

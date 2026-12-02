@@ -49,7 +49,7 @@ export function mount(root, route, ctx) {
       });
       toast('Passwort geändert.', 'ok');
       await ctx.refreshUser();
-      location.hash = ctx.can('werkstatt') ? '#/werkstatt' : '#/melden';
+      location.hash = ctx.has('werkstatt_sehen') ? '#/werkstatt' : '#/melden';
     } catch (ex) {
       fail(ex.message);
     } finally {

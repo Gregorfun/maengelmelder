@@ -1,6 +1,6 @@
 // Service Worker: cacht nur die App-Oberfläche (Shell). Die API läuft immer über das Netz.
 // Strategie „Netz zuerst“: online immer aktuell, offline wenigstens die Oberfläche.
-const CACHE = 'mm-shell-v19';
+const CACHE = 'mm-shell-v21';
 const SHELL = [
   '/',
   '/index.html',
@@ -24,6 +24,7 @@ const SHELL = [
   '/js/views/workshop.js',
   '/js/views/order-panel.js',
   '/js/views/admin.js',
+  '/js/views/roles-matrix.js',
   '/js/views/vehicle.js',
   '/js/views/page-viewer.js',
   '/js/views/dispo.js',

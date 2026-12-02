@@ -1,4 +1,4 @@
-// Fahrer-App: Mangel melden (mobile-first).
+// Fahrer-App: Mangel melden (mobile-first). Mit ctx.guest ohne Anmeldung: Name (Pflicht) und Telefon statt Konto.
 import { api, upload } from '../api.js';
 import { AREAS, MAX_FILES, READINESS } from '../constants.js';
 import { typeLabel } from '../components.js';
@@ -6,6 +6,7 @@ import { canScanQr, scanQr, shrinkImage, vehicleFromQr } from '../media.js';
 import { $, $$, fmtSize, html, setHtml, store, toast } from '../util.js';
 
 export async function mount(root, route, ctx) {
+  const guest = Boolean(ctx.guest);
   const maxMb = ctx.config.max_upload_mb;
   const maxFiles = ctx.config.max_files || MAX_FILES;
   await canScanQr(); // lädt ggf. den QR-Decoder vor
@@ -21,7 +22,8 @@ export async function mount(root, route, ctx) {
     const q = String(value || '').trim();
     if (!q) return null;
     try {
-      const { vehicle } = await api(`/vehicles/lookup?${plate ? 'kennzeichen' : 'nr'}=${encodeURIComponent(q)}`);
+      const base = guest ? '/reports/public/vehicle' : '/vehicles/lookup';
+      const { vehicle } = await api(`${base}?${plate ? 'kennzeichen' : 'nr'}=${encodeURIComponent(q)}`);
       return vehicle.active ? vehicle : null;
     } catch {
       return null;
@@ -32,7 +34,18 @@ export async function mount(root, route, ctx) {
     setHtml(root, html`
       <section class="page narrow">
         <h1>Mangel melden</h1>
+        ${guest ? html`<p class="small muted">Ohne Anmeldung · <a href="#/anmelden">Anmelden</a> (Werkstatt, Dispo, Verwaltung)</p>` : ''}
         <form id="report-form" novalidate>
+          ${guest ? html`<fieldset class="step">
+            <legend>Wer meldet?</legend>
+            <div class="grid2">
+              <label class="field"><span>Ihr Name *</span>
+                <input name="reporter_name" maxlength="80" autocomplete="name" required placeholder="Vor- und Nachname" value="${store.get('mm_reporter_name', '')}"></label>
+              <label class="field"><span>Telefon für Rückfragen</span>
+                <input name="reporter_phone" type="tel" maxlength="40" autocomplete="tel" placeholder="freiwillig" value="${store.get('mm_reporter_phone', '')}"></label>
+            </div>
+            <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+          </fieldset>` : ''}
           <fieldset class="step">
             <legend><span class="step-no">1</span> Fahrzeug</legend>
             <div id="vehicle-box"></div>
@@ -49,7 +62,7 @@ export async function mount(root, route, ctx) {
             <legend><span class="step-no">3</span> Einsatzbereitschaft</legend>
             <div class="ready-options">
               ${READINESS.map((r) => {
-                const locked = r.key === 'nicht' && !ctx.can('werkstatt');
+                const locked = r.key === 'nicht' && !ctx.has('melden_nicht_einsatzbereit');
                 return html`<label class="ready-opt ready-${r.color}${locked ? ' locked' : ''}">
                 <input type="radio" name="readiness" value="${r.key}" ${locked ? 'disabled' : ''}>
                 <span><i class="dot"></i><span class="t">${r.label}${locked ? html` <small class="lock">🔒 nur Werkstatt</small>` : ''}</span>
@@ -189,6 +202,11 @@ export async function mount(root, route, ctx) {
     const areas = $$('input[name=areas]:checked', form).map((i) => i.value);
     const readiness = form.querySelector('input[name=readiness]:checked')?.value;
     const description = form.description.value.trim();
+    const reporterName = guest ? form.reporter_name.value.trim() : '';
+    if (guest && reporterName.length < 2) {
+      form.reporter_name.focus();
+      return showError('Bitte Ihren Namen angeben – die Werkstatt muss wissen, wer gemeldet hat.');
+    }
     if (!selected) return showError('Bitte zuerst das Fahrzeug auswählen.');
     if (!areas.length) return showError('Bitte mindestens einen betroffenen Bereich auswählen.');
     if (!readiness) return showError('Bitte die Einsatzbereitschaft angeben.');
@@ -217,10 +235,17 @@ export async function mount(root, route, ctx) {
         fd.set('longitude', String(geo.lng));
       }
       for (const f of files) fd.append('files', f, f.name);
+      if (guest) {
+        fd.set('reporter_name', reporterName);
+        fd.set('reporter_phone', form.reporter_phone.value.trim());
+        fd.set('website', form.website.value);
+        store.set('mm_reporter_name', reporterName);
+        store.set('mm_reporter_phone', form.reporter_phone.value.trim());
+      }
 
       bar.hidden = files.length === 0;
       btn.textContent = 'Wird gesendet …';
-      const data = await upload('/reports', fd, (p) => {
+      const data = await upload(guest ? '/reports/public' : '/reports', fd, (p) => {
         bar.value = p;
         btn.textContent = `Wird gesendet … ${Math.round(p * 100)} %`;
       });
@@ -247,7 +272,8 @@ export async function mount(root, route, ctx) {
         <p class="muted">${report.vehicle.number} · ${report.vehicle.name}</p>
         <div class="stack">
           <button class="btn btn-primary btn-lg btn-block" data-action="again">Weitere Meldung erfassen</button>
-          <a class="btn btn-lg btn-block" href="#/meine">Meine Meldungen ansehen</a>
+          ${guest ? html`<p class="small muted">Bitte die Nummer notieren, falls Sie bei der Werkstatt nachfragen.</p>`
+            : html`<a class="btn btn-lg btn-block" href="#/meine">Meine Meldungen ansehen</a>`}
         </div>
       </div>
     </section>`);
@@ -358,6 +384,7 @@ export async function mount(root, route, ctx) {
   async function preselectFromRoute(r) {
     const vid = Number(r.params.get('fahrzeug'));
     if (!vid || selected?.id === vid) return;
+    if (guest) return;
     try {
       const { vehicle } = await api(`/vehicles/${vid}/status`);
       if (vehicle?.active !== false) selectVehicle(vehicle);

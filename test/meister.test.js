@@ -72,15 +72,16 @@ after(async () => {
 });
 
 describe('Werkstattmeister und Vertretung', () => {
-  test('Admin kennzeichnet Meister und Vertretung – nur in der Rolle Werkstatt', async () => {
+  test('Admin macht Meister und Vertretung zu Werkstattleitern', async () => {
     for (const u of ['meister', 'vertretung']) {
-      const r = await req('a1', 'PATCH', `/api/users/${ids[u]}`, { is_meister: true });
+      const r = await req('a1', 'PATCH', `/api/users/${ids[u]}`, { role: 'werkstattleiter' });
       assert.equal(r.status, 200);
-      assert.equal(r.data.user.meister_flag, true);
+      assert.equal(r.data.user.role, 'werkstattleiter');
+      assert.equal(r.data.user.is_meister, true);
+      await req(u, 'POST', '/api/auth/login', { username: u, password: 'passwort-123' }); // Rollenwechsel meldet ab
     }
-    const m = await req('a1', 'PATCH', `/api/users/${ids.m1}`, { is_meister: true });
-    assert.equal(m.data.user.meister_flag, false);
     assert.equal((await req('meister', 'GET', '/api/auth/me')).data.user.is_meister, true);
+    assert.ok((await req('meister', 'GET', '/api/auth/me')).data.user.perms.includes('zuordnen'));
     assert.equal((await req('buero', 'GET', '/api/auth/me')).data.user.is_meister, false);
   });
 
@@ -110,7 +111,7 @@ describe('Werkstattmeister und Vertretung', () => {
     ]) {
       const r = await req('buero', m, url, body);
       assert.equal(r.status, 403, url);
-      assert.match(r.data.error, /Werkstattmeister/);
+      assert.match(r.data.error, /Meldungen zuordnen/);
     }
     assert.equal((await req('m1', 'GET', '/api/reports/inbox')).status, 403);
   });

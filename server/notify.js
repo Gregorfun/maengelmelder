@@ -2,6 +2,7 @@
 // Empfänger sind aktive Benutzer bestimmter Rollen und/oder einzelne Benutzer; wer die Aktion
 // ausgelöst hat, bekommt keine Nachricht. Fehler beim Versand brechen nie die auslösende Anfrage ab.
 import { sendTelegram } from './telegram.js';
+import { rolesWith } from './permissions.js';
 
 const KEEP_DAYS = 90;
 const MAX_BODY = 2000;
@@ -12,7 +13,9 @@ const MAX_BODY = 2000;
  * @returns {number} Anzahl der Empfänger
  */
 export function notify(db, config, msg, { logger = console } = {}) {
-  const { roles = [], userIds = [] } = msg;
+  const { userIds = [] } = msg;
+  // „Werkstatt“ schließt den Werkstattleiter ein
+  const roles = [...new Set((msg.roles ?? []).flatMap((r) => (r === 'werkstatt' ? ['werkstatt', 'werkstattleiter'] : [r])))];
   const exclude = [].concat(msg.exclude ?? []).filter((x) => x != null).map(Number);
   const conds = [];
   const params = [];
@@ -20,10 +23,13 @@ export function notify(db, config, msg, { logger = console } = {}) {
     conds.push(`role IN (${roles.map(() => '?').join(',')})`);
     params.push(...roles);
   }
-  // Werkstattmeister und Vertretung; ist keiner eingetragen, die ganze Werkstatt (damit nichts liegen bleibt)
+  // Wer Meldungen zuordnet (laut Rechte-Matrix, i. d. R. Werkstattleiter); gibt es niemanden, die ganze Werkstatt
   if (msg.meister) {
-    const any = db.prepare(`SELECT 1 FROM users WHERE active = 1 AND role = 'werkstatt' AND is_meister = 1`).get();
-    conds.push(any ? `(role = 'werkstatt' AND is_meister = 1)` : `role = 'werkstatt'`);
+    const leads = rolesWith(db, 'zuordnen');
+    const any = leads.length && db.prepare(`SELECT 1 FROM users WHERE active = 1 AND role IN (${leads.map(() => '?').join(',')})`).get(...leads);
+    const target = any ? leads : ['werkstatt', 'werkstattleiter'];
+    conds.push(`role IN (${target.map(() => '?').join(',')})`);
+    params.push(...target);
   }
   const ids = userIds.filter((x) => x != null).map(Number).filter(Number.isInteger);
   if (ids.length) {
