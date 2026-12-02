@@ -13,7 +13,7 @@ import {
 } from '../legacy.js';
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
 import { bmkDocuments, bmkPageFinder } from '../bmk-pages.js';
-import { knownCcsCodes, messageParts, parseCcs, planPage, pinsOfPart, isGrove } from '../grove.js';
+import { knownCcsCodes, locationOf, messageParts, parseCcs, planPage, pinsOfPart, isGrove } from '../grove.js';
 import { ccsCard, errorCard, errorDetails, groveModel, helpFor } from '../repair-help.js';
 import { AREAS } from '../../public/js/constants.js';
 
@@ -279,6 +279,7 @@ export function vehicleFileRoutes({ db, config }) {
         bmk_page: finders.get(c.crane_model)(c.bmk, c.wagon),
         ...(isGrove(c.crane_model) && schematic?.model === c.crane_model ? {
           pins: pinsOfPart(db, c.crane_model, c.bmk, schematic.document),
+          location: locationOf(db, c.crane_model, schematic.document, c.bmk),
           plan_page: planPage(db, c.crane_model, schematic.document, c.bmk),
         } : {}),
       })),

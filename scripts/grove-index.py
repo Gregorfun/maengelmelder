@@ -215,6 +215,31 @@ def index_page(page):
     return tb, text, tags, pins, comps
 
 
+LOCATION_RE = re.compile(r'^([ABHKMSY]\d{4,5}[A-Z]?|(?:CCM|IOL|IOS)\d\d)(?:\*\))?$')
+
+
+def locations_of(page):
+    """Blatt „Anlagenkennzeichnung“: wo sitzt welches Bauteil? Ergebnis ([(bmk, x, y, feld/bereich)], ist_tabelle).
+    Entweder Pfeile auf Ansichten (Feld im Blatt) oder eine Tabelle je Bereich („UL1“ … „UR5“)."""
+    words = [w for w in words_of(page) if w['y0'] < 765]
+    zones = [w for w in words if re.fullmatch(r'U[LMR]\d', w['t'])]
+    rows = {}
+    for w in zones:
+        rows.setdefault(round(w['y0'] / 4), []).append(w)
+    head = max(rows.values(), key=len, default=[])
+    # Tabelle: alle Bereiche stehen nebeneinander in einer Kopfzeile
+    table = len({w['t'] for w in head}) >= 9
+    out = {}
+    for w in words:
+        m = LOCATION_RE.match(w['t'])
+        if not m:
+            continue
+        x, y = mid(w)
+        where = min(head, key=lambda z: abs(mid(z)[0] - x))['t'] if table else field(x, y, page.rect.width, page.rect.height)
+        out.setdefault(m.group(1), (m.group(1), round(x, 1), round(y, 1), where))
+    return list(out.values()), table
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
@@ -223,6 +248,7 @@ def main():
     for spec in sys.argv[2:]:
         model, document, path = spec.split(':', 2)
         pages, comps, used = [], {}, set()
+        map_page = None  # Übersicht der Bereiche UL1 … UR5 zur Tabelle auf dem Folgeblatt
         for i, page in enumerate(pymupdf.open(path)):
             tb, text, tags, pins, found = index_page(page)
             if 'legende' in tb['title'].lower():
@@ -245,6 +271,16 @@ def main():
             for p in pins:
                 p.pop('label_en')
             pages.append({'page_no': i + 1, 'sheet_key': key, 'text': text, 'tags': tags, 'pins': pins, 'wires': {}})
+            if tb['title'].startswith('Anlagenkennzeichnung'):
+                places, table = locations_of(page)
+                if tb['sheet'] == 1:
+                    map_page = pages[-1]
+                target = map_page if table and map_page else pages[-1]
+                # „@“ = Lage am Kran (kein Schaltplan-Kennzeichen)
+                target['tags'].extend({'tag': f'@{b}', 'x': x, 'y': y, 'field': where} for b, x, y, where in places)
+                for b, *_ in places:
+                    if PART_RE.match(b):
+                        comps.setdefault(b, {'bmk': b, 'title': None, 'title_en': None, 'area': tb['title'].split()[-1], 'pin': False})
         out.append({'crane_model': model, 'document': document, 'pages': pages,
                     'components': [{k: v for k, v in c.items() if k != 'pin'} for _, c in sorted(comps.items())]})
         print(f"{model} {document}: {len(pages)} Seiten, {sum(len(p['pins']) for p in pages)} Pins, {len(comps)} Bauteile, "

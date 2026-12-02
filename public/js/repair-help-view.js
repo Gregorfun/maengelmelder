@@ -97,11 +97,17 @@ function schematicBlock(tr, act) {
 
 const pinText = (p) => `${p.device} Stecker ${p.plug} Pin ${p.pin}`;
 
+/** Knopf „Lage am Kran“ (Blatt Anlagenkennzeichnung). */
+export function locationButton(l, act) {
+  return l ? html`<button type="button" class="btn btn-sm" ${act}="page" data-id="${l.page_id}" title="Blatt ${l.sheet_key || ''}">📍 Lage: ${l.place}</button>` : '';
+}
+
 /** Bauteil aus dem Grove-Schaltplan: Kennzeichen, Bezeichnung, Anschluss, Knopf zum Blatt. */
 export function grovePart(p, act) {
   return html`<li>${bmkLink(p.bmk, p.bmk_page, act)} ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}
     ${p.pins?.length ? html`<div class="small muted">${p.pins.map((x, i) => html`${i ? ', ' : ''}${pinText(x)}`)}</div>` : ''}
-    ${p.page ? html`<button type="button" class="btn btn-sm" ${act}="page" data-id="${p.page.page_id}">📐 Schaltplan${p.page.sheet_key ? ` Blatt ${p.page.sheet_key}` : ''}</button>` : ''}</li>`;
+    ${p.page ? html`<button type="button" class="btn btn-sm" ${act}="page" data-id="${p.page.page_id}">📐 Schaltplan${p.page.sheet_key ? ` Blatt ${p.page.sheet_key}` : ''}</button>` : ''}
+    ${locationButton(p.location, act)}</li>`;
 }
 
 function caseItem(c) {
@@ -118,7 +124,8 @@ function ccsBlock(d, act) {
       <dt>Komponente</dt><dd class="mono">${d.component}</dd>
       <dt>Fehlerart</dt><dd><span class="mono">${d.kind}</span>${d.kind_text ? html` – ${d.kind_text} <span class="muted">(aus Einsatzberichten)</span>` : ''}</dd>
       <dt>Erkannt von</dt><dd><span class="mono">${d.unit}</span>${d.device ? html` – vermutlich Steuergerät <strong>${d.device}</strong>` : ''}
-        ${d.device_page ? html` <button type="button" class="btn btn-sm" ${act}="page" data-id="${d.device_page.page_id}">📐 Blatt ${d.device_page.sheet_key || ''}</button>` : ''}</dd>
+        ${d.device_page ? html` <button type="button" class="btn btn-sm" ${act}="page" data-id="${d.device_page.page_id}">📐 Blatt ${d.device_page.sheet_key || ''}</button>` : ''}
+        ${locationButton(d.device_location, act)}</dd>
       <dt>Index</dt><dd class="mono">${d.index}</dd>
     </dl>
     ${d.manual?.harmless ? html`<p class="small">ℹ️ Dieser Code steht in der Betriebsanleitung: normal nach der Demontage von Stützträgern, keine Auswirkung auf den Fahrbetrieb.</p>` : ''}
@@ -165,7 +172,7 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
       ${e.lsb_address && !lsb ? html`<dt>LSB-Adresse</dt><dd>${e.lsb_address}</dd>` : ''}
       ${h.service_ref ? html`<dt>Servicenummer</dt><dd class="mono">${h.service_ref}</dd>` : ''}
       ${e.fuses?.length ? html`<dt>${e.fuses.length > 1 ? 'Sicherungen' : 'Sicherung'}</dt><dd><ul class="plain">${e.fuses.map((f) => html`<li>${bmkLink(f.bmk, f.bmk_page, act)}
-        ${f.rating ? html` <strong>${f.rating}</strong>` : ''}${f.consumer ? html` – ${niceLabel(f.consumer)}` : f.name ? html` ${f.name}` : ''}
+        ${f.rating ? html` <strong>${f.rating}</strong>` : ''}${f.consumer ? html` – ${f.reason === 'anleitung' ? f.consumer : niceLabel(f.consumer)}` : f.name ? html` ${f.name}` : ''}
         <span class="small muted">(${FUSE_REASON[f.reason] || 'Schaltplan'})</span></li>`)}</ul></dd>` : ''}
     </dl>
 

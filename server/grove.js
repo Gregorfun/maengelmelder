@@ -43,6 +43,19 @@ export function planPage(db, model, document, tag) {
   return r || null;
 }
 
+const ZONE_SIDE = { L: 'links', M: 'Mitte', R: 'rechts' };
+
+/**
+ * Lage am Kran aus den Blättern „Anlagenkennzeichnung“: { page_id, sheet_key, place } oder null.
+ * Bereiche „UL1“ … „UR5“: Unterwagen links/Mitte/rechts, von vorn gezählt.
+ */
+export function locationOf(db, model, document, bmk) {
+  const r = planPage(db, model, document, `@${bmk}`);
+  if (!r) return null;
+  const z = /^U([LMR])(\d)$/.exec(r.field || '');
+  return { page_id: r.page_id, sheet_key: r.sheet_key, place: z ? `${r.field} – Unterwagen ${ZONE_SIDE[z[1]]}, Abschnitt ${z[2]} von vorn` : `Feld ${r.field}` };
+}
+
 /** Bauteil mit Bezeichnung, Anschluss und Seiten. */
 export function groveParts(db, model, bmks, { document, docs }) {
   const page = bmkPageFinder(db, model, bmkDocuments(docs, model));
@@ -54,6 +67,7 @@ export function groveParts(db, model, bmks, { document, docs }) {
       bmk, name: c?.title || null, area: c?.group_name || null, kind: partKind(bmk), known: Boolean(c), pins,
       page: pins[0] ? { page_id: pins[0].page_id, sheet_key: pins[0].sheet_key } : planPage(db, model, document, bmk),
       bmk_page: page(bmk),
+      location: locationOf(db, model, document, bmk),
     };
   });
 }
@@ -129,6 +143,7 @@ export function ccsDetails(db, model, code, { schematic = null, docs = null } = 
   const name = db.prepare('SELECT title FROM kb_components WHERE crane_model = ? AND bmk = ? LIMIT 1').pluck();
   return {
     ...ccs, kind_text: KIND_TEXT[ccs.kind] || null, device,
+    device_location: device ? locationOf(db, model, document, device) : null,
     device_page: device ? planPage(db, model, document, device) : null,
     parts: main, other_parts: others.slice(0, 4),
     device_parts: deviceParts.map((d) => ({ bmk: d.bmk, name: name.get(model, d.bmk) || d.label || '', plug: d.tag.split('.')[1], pin: d.pin, page_id: d.page_id, sheet_key: d.sheet_key })),

@@ -15,7 +15,7 @@ import {
 import { confirmDialog, formDialog } from '../dialog.js';
 import { openOrderPanel } from './order-panel.js';
 import { openPageViewer } from './page-viewer.js';
-import { errorHelpCard, grovePart } from '../repair-help-view.js';
+import { errorHelpCard, grovePart, locationButton } from '../repair-help-view.js';
 import { handleInspectionClick, inspectionBadge, inspectionDialog, inspectionTable } from '../inspections-ui.js';
 
 const SOURCE_LABEL = { auftrag: 'aus Auftrag', hand: 'von Hand', meldung: 'aus Meldung' };
@@ -511,7 +511,7 @@ async function mountFile(root, route, ctx, vehicleId) {
       <details class="card msg" ${state.compQ ? html`open` : ''}>
         <summary><strong>${state.compQ ? 'Treffer' : 'Einzelne Bauteile'}</strong> <span class="muted small">(${components.length}${components.length >= 150 ? '+' : ''})</span></summary>
       ${components.length ? html`<div class="table-wrap"><table class="data responsive">
-        <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>${grove ? 'Anschluss' : 'LSB'}</th><th>${grove ? 'Schaltplan' : 'BMK-Liste'}</th></tr></thead>
+        <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>${grove ? 'Anschluss' : 'LSB'}</th><th>${grove ? 'Schaltplan' : 'BMK-Liste'}</th>${grove ? html`<th>Lage am Kran</th>` : ''}</tr></thead>
         <tbody>${components.map((c) => html`<tr ${c.bmk_page ? html`class="clickable" data-action="page" data-id="${c.bmk_page.page_id}" title="${c.bmk_page.title} S. ${c.bmk_page.page_no} öffnen"`
           : planOf(c) ? html`class="clickable" data-action="page" data-id="${planOf(c).page_id}" title="Schaltplan öffnen"` : ''}>
           <td data-label="BMK" class="mono"><strong>${c.bmk}</strong></td>
@@ -519,7 +519,8 @@ async function mountFile(root, route, ctx, vehicleId) {
           <td data-label="Bereich">${c.area || '–'}</td>
           <td data-label="Wagen">${c.wagon === 'oberwagen' ? 'Oberwagen' : c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon || '–'}</td>
           <td data-label="${grove ? 'Anschluss' : 'LSB'}">${grove ? (c.pins?.length ? c.pins.map((p) => `${p.device} ${p.plug}:${p.pin}`).join(', ') : '–') : c.lsb_address || '–'}</td>
-          <td data-label="BMK-Liste">${c.bmk_page ? html`<span class="link-btn">📖 S. ${c.bmk_page.page_no}</span>` : planOf(c) ? html`<span class="link-btn">📐 ${planOf(c).sheet_key || 'öffnen'}</span>` : html`<span class="muted">–</span>`}</td></tr>`)}</tbody>
+          <td data-label="BMK-Liste">${c.bmk_page ? html`<span class="link-btn">📖 S. ${c.bmk_page.page_no}</span>` : planOf(c) ? html`<span class="link-btn">📐 ${planOf(c).sheet_key || 'öffnen'}</span>` : html`<span class="muted">–</span>`}</td>
+          ${grove ? html`<td data-label="Lage am Kran">${c.location ? locationButton(c.location, 'data-action') : '–'}</td>` : ''}</tr>`)}</tbody>
       </table></div>` : html`<p class="muted">Keine Treffer.</p>`}
       ${components.length >= 150 ? html`<p class="muted small">Es werden die ersten 150 Treffer gezeigt – bitte Suche eingrenzen.</p>` : ''}
       </details>`);

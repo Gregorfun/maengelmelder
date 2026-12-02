@@ -20,7 +20,8 @@ const INDEX = {
   crane_model: M, document: 'schaltplan',
   pages: [{
     page_no: 1, sheet_key: '23/4', text: 'Drehwerk', wires: {},
-    tags: [{ tag: 'IOL30', x: 700, y: 440, field: 'D6' }, { tag: 'Y2304', x: 786, y: 578, field: 'E6' }],
+    tags: [{ tag: 'IOL30', x: 700, y: 440, field: 'D6' }, { tag: 'Y2304', x: 786, y: 578, field: 'E6' },
+      { tag: '@Y2304', x: 5, y: 5, field: 'E4' }, { tag: '@IOL30', x: 5, y: 5, field: 'UL3' }],
     pins: [
       { tag: 'IOL30.2', pin: '25', x: 830, y: 516, field: 'D6', signal: 'Y2304', label: 'Drehwerksbremse Lösen' },
       { tag: 'CCM11.1', pin: '5', x: 300, y: 516, field: 'D2', signal: 'S4125M', label: 'PTO ein' },
@@ -68,6 +69,8 @@ describe('CCS-Codes', () => {
     assert.deepEqual(d.parts.map((p) => [p.bmk, p.name, p.confirmed]), [['Y2304', 'Drehwerksbremse Lösen', true]]);
     assert.deepEqual(d.other_parts.map((p) => p.bmk), ['Y2307']);
     assert.deepEqual(d.parts[0].pins.map((p) => [p.device, p.plug, p.pin, p.sheet_key]), [['IOL30', '2', '25', '23/4']]);
+    assert.equal(d.parts[0].location.place, 'Feld E4');
+    assert.equal(d.device_location.place, 'UL3 – Unterwagen links, Abschnitt 3 von vorn');
     assert.deepEqual(d.fuses.map((f) => [f.bmk, f.rating]), [['F1/8', '15 A'], ['F4/1', '5 A']]);
     assert.match(d.fuses[0].consumer, /\(Krankabine\)$/);
     const c = ccsCard(db, M, '6415.2.30.52', PLAN);
