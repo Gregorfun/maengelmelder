@@ -110,7 +110,7 @@ async function partDialog(ctx, btn) {
       const i = fd.get('teil');
       if (i == null) throw new Error('Bitte ein Teil auswählen.');
       const r = rows[Number(i)];
-      const body = i === 'weg' ? { bmk: ctx.bmk, article_no: '' } : { bmk: ctx.bmk, article_no: r.article_no, name: r.name.split(' · ')[0], page_id: r.page_id };
+      const body = i === 'weg' ? { bmk: ctx.bmk, article_no: '' } : { bmk: ctx.bmk, article_no: r.article_no, name: r.name, page_id: r.page_id };
       return (await api(`/vehicles/${ctx.vehicle}/kb/part-link`, { method: 'PUT', body })) || true;
     },
   });

@@ -11,6 +11,7 @@ import {
 import { bmkDocuments, bmkPageFinder, errorListDocuments, errorListPage } from './bmk-pages.js';
 import { ccsDetails, ccsSteps, ccsTitle, isGrove, parseCcs } from './grove.js';
 import { fusesFor } from './fuses.js';
+import { germanName, looksForeign } from './german.js';
 import { similarCases, symptomHelp } from './symptoms.js';
 import { hasSchematicIndex, partKind, partPage, traceSignal } from './schematic.js';
 
@@ -564,7 +565,7 @@ export function lsbComponents(db, model, participant) {
     const { bmk, name, optional } = lsbEntry(c);
     if (seen.has(bmk)) continue; // gleiche Liste auch auf Englisch/Französisch
     seen.add(bmk);
-    out.push({ id: c.id, bmk, name, wagon: c.wagon, area: c.area, group: c.group_name, optional });
+    out.push({ id: c.id, bmk, name: looksForeign(name) ? '' : name, wagon: c.wagon, area: c.area, group: c.group_name, optional });
   }
   return out;
 }
@@ -587,9 +588,12 @@ function schematicPageByWords(db, model, document, shortText) {
 
 /** Name und Bereich eines Bauteils aus der BMK-Liste (deutsche Zeile bevorzugt). */
 function bmkInfo(db, model, bmk) {
-  const c = db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND bmk IN (?, ?) AND (area IS NULL OR area != 'ADR')
-    ORDER BY area IS NULL, id LIMIT 1`).get(model, bmk, `${bmk}*`);
-  return c ? { name: shortName(lsbPartName(c)), area: c.area, in_bmk: true } : { name: null, area: null, in_bmk: false };
+  const rows = db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND bmk IN (?, ?) AND (area IS NULL OR area != 'ADR')
+    ORDER BY area IS NULL, id`).all(model, bmk, `${bmk}*`);
+  if (!rows.length) return { name: null, area: null, in_bmk: false };
+  const c = rows.find((r) => germanName(r)) ?? rows[0];
+  const name = shortName(lsbPartName(c));
+  return { name: looksForeign(name) ? germanName(c) : name, area: c.area, in_bmk: true };
 }
 
 const norm = (t) => String(t || '').toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
@@ -697,7 +701,8 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
     diagram_sheet: diagramByWord?.sheet_key ?? null, diagram_by_word: Boolean(diagramByWord),
     error_list_page: errorListPage(db, e.crane_model, e.code, errorListDocuments(docs, e.crane_model)),
     components: [
-      ...components.map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
+      ...components.filter((c, i) => components.findIndex((x) => x.bmk === c.bmk && x.wagon === c.wagon) === i)
+        .map((c) => ({ id: c.id, bmk: c.bmk, name: componentName(components.find((x) => x.bmk === c.bmk && germanName(x)) ?? c), wagon: c.wagon, area: c.area, bmk_page: bmkPage(c.bmk, c.wagon) })),
       // Kennzeichen aus dem Fehlertext, die nicht in der Kran-BMK-Liste stehen, aber in einer anderen BMK-Liste
       // (z. B. Motorbauteile B713/Y731 in der Motor-BMK) – als Link auf deren Seite
       ...refs.filter((r) => !components.some((c) => c.bmk.replace(/\*$/, '') === r) && r !== point?.component)

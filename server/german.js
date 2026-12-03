@@ -1,0 +1,84 @@
+// Deutsch erkennen: Die BMK-Listen wiederholen Einträge in mehreren Sprachen, und der Import konnte sie nicht immer
+// trennen. Angezeigt wird nur Deutsch (Wortlisten wie in der Werkstatt-Plattform, app/language.py).
+const words = (s) => new Set(s.trim().split(/\s+/));
+
+const SETS = {
+  de: words(`
+    und für mit der die das von zum zur bei ein aus auf nicht links rechts vorne hinten oben unten schalter ventil geber
+    druck fahrerhaus kabelstrang steuerung beleuchtung leuchte stecker steckdose sicherung heizung motor getriebe achse
+    abstützung ausleger winde drehwerk bremse lenkung`),
+  en: words(`
+    and for with the of to at on not left right front rear top bottom switch valve pressure cab driver harness control
+    lighting light socket fuse heating engine gearbox axle outrigger boom winch slewing brake steering unit fittings hold
+    keyboard controls crane hydraulic ignition sequence sensors monitoring support cylinder relay relays drive fresh metering
+    point component carrier resistor diagnosis plug supply luffing pump activation loudspeaker speaker indicator illumination
+    sliding beams rotating charge downstream author issue fuel contact gas pedal wiper screen charging operation inductive
+    operator shut air central lubrication camera supervise lock door house antenna mirror fan mounting floodlight auxiliary
+    remote signal horn seat window washer`),
+  fr: words(`
+    et pour avec le la les des du de sur gauche droite avant arrière haut bas interrupteur soupape capteur pression cabine
+    faisceau commande éclairage prise fusible chauffage moteur boîte essieu flèche treuil frein direction système hydraulique
+    côté condition démarreur véhicule équipements spéciaux armoire électrique pneumatique appareil projecteur caméra clavier
+    ventilateur essuie-glace unité`),
+  es: words(`
+    y para con el la los las del de en izquierda derecha delante detrás arriba abajo interruptor válvula presión cabina mazo
+    mando iluminación enchufe fusible calefacción motor caja eje pluma cabrestante freno dirección sistema aire comprimido
+    estabilizadores conexión medición equipamiento especial mecanismo cilindro cilindros acumulador codificador depósito
+    suspensión generalidades sobre equipo giratorio funciones grado gases escape rojo describe manual instrucciones incluye
+    entre otros elementos juego rodillos alternador transmisor tubo mezcla parte trasera lado derecho trampilla activación
+    bajar relé requisito bloqueos diferenciales distribuidora vías alimentación temperatura exterior diésel menús pantalla
+    táctil columna componentes eléctrico grúa hidráulico filtro faro tramo superior suspendido ventilador unidad teclado
+    limpiaparabrisas cámara`),
+  it: words(`
+    e per con il lo la gli le del di su sinistra destra anteriore posteriore alto basso interruttore valvola sensore
+    pressione cabina cablaggio comando illuminazione presa fusibile riscaldamento motore cambio asse braccio argano freno
+    sterzo della dotazione speciale impianto idraulico pneumatico connettore armadio elettrico blocco stadio monitoraggio
+    posizione commutatore esempi elettrovalvola vie rotazione gru stabilizzazione catena cinematica utilizzatore secondario
+    ammortizzatori degli assi trattamento scarico allestimenti addizionali speciali regolazione numero giri vuoto dipendente
+    livello veicolo sospensione componenti montaggio collegamenti collegamento cortocircuito pulegge solo trasmettitore
+    brandeggio termostato filtro compressore longherone scorrevole lunghezza cavo piattaforma girevole quadro telescopico
+    frenante sterzante attivo proiettore telecamera tastiera ventola faro unità tergicristallo`),
+};
+const NEUTRAL = words('motor signal diesel system sensor horn');
+const WORD_RE = /[a-zäöüßàâçéèêëîïôûùáíóúñìò]+/g;
+const GERMAN_PART = /ventil|pumpe|geber|schalter|zylinder|leuchte|stecker|druck|kabine|behälter|speicher|scheinwerfer|sicherung|relais|anlage|getriebe|schrank|taster|heizung|ung$|ungs|keit$|heit$/;
+const FOREIGN_LETTERS = /[àâçéèêëîïôûùáíóúñìò]/g;
+
+/** > 0: deutsch, < 0: andere Sprache, 0: nicht zu erkennen. */
+export function germanScore(text) {
+  const t = String(text || '').toLowerCase();
+  const ws = t.match(WORD_RE) || [];
+  const german = ws.filter((w) => SETS.de.has(w) || GERMAN_PART.test(w)).length + 2 * (t.match(/[äöüß]/g) || []).length;
+  let foreign = 0;
+  for (const lang of ['en', 'fr', 'es', 'it']) {
+    const long = ws.filter((w) => w.length > 3 && !NEUTRAL.has(w) && SETS[lang].has(w)).length;
+    // „la“, „de“, „des“ allein beweisen nichts: „Winkelgeber LA 2“ ist deutsch
+    const short = long ? ws.filter((w) => w.length <= 3 && SETS[lang].has(w)).length : 0;
+    foreign = Math.max(foreign, long + short);
+  }
+  return german - foreign - 2 * (t.match(FOREIGN_LETTERS) || []).length;
+}
+
+export const looksForeign = (text) => germanScore(text) < 0;
+
+// Ab hier folgen in verklebten Beschreibungen LSB-Adressen, Seitenfuß oder Reste anderer Spalten
+const STOP_LINE = /^(LSB (Adr|Dir)|Hinweis$|liebherr$|LT[MCF][ \d]|\(aus älterer|Copyright|Customer Service|[A-F0-9]$|- ?\d+ ?-$)/i;
+
+/** Deutscher Name eines Bauteils (kb_components) oder '' – fremdsprachige Zeilen fallen weg. */
+export function germanName(c, max = 90) {
+  // Grove: Titel deutsch, Beschreibung „deutsch\nenglisch“
+  if (/^GMK/.test(c.crane_model || '')) return String(c.title || c.description || '').split('\n')[0].trim().slice(0, max);
+  const lines = [];
+  for (const raw of String(c.description || '').split('\n')) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (/^liebherr$/i.test(l) && !lines.length) continue;
+    if (STOP_LINE.test(l)) break;
+    if (lines.length && looksForeign(l)) break;
+    lines.push(l);
+    if (lines.length >= 5) break;
+  }
+  const name = lines.join(' ').replace(/(\p{Ll})- (\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').replace(/[\s,;]+$/, '').trim();
+  if (!name || looksForeign(name)) return '';
+  return name.length > max ? `${name.slice(0, max).replace(/[\s,;(]+\S*$/, '')} …` : name;
+}

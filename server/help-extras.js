@@ -81,7 +81,7 @@ export function partSearch(db, docs, query, limit = 12) {
       if (!hits) continue;
       const old = out.get(m[1]);
       if (old && old.hits >= hits) continue;
-      out.set(m[1], { article_no: m[1], name: m[3].replace(/\s{2,}/g, ' · ').slice(0, 120), page_id: p.id, page_no: p.page_no, title: p.title, hits });
+      out.set(m[1], { article_no: m[1], name: m[3].split(/\s{2,}/)[0].slice(0, 120), page_id: p.id, page_no: p.page_no, title: p.title, hits });
     }
   }
   return [...out.values()].sort((a, b) => b.hits - a.hits || a.page_no - b.page_no).slice(0, limit);

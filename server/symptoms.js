@@ -3,6 +3,7 @@
 // Nur Wortvergleich (Wortstämme, Umlaute, Synonyme, seltene Wörter zählen mehr); die Treffer sind Vorschläge.
 import { bmkDocuments, bmkPageFinder } from './bmk-pages.js';
 import { fusesFor } from './fuses.js';
+import { germanName, looksForeign } from './german.js';
 import { errorScope } from './legacy.js';
 import { partKind, traceSignal } from './schematic.js';
 
@@ -89,9 +90,6 @@ function rank(query, entries) {
 /** „TASTATUREINHEIT TASTATUREINHEIT HEIZUNG“ → jedes Wort einmal */
 const tidy = (label) => [...new Set(String(label || '').split(' '))].join(' ');
 
-const compName = (c) => String(c.description || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^LSB Adr/i.test(l) && !/^\d/.test(l)).slice(0, 4)
-  .join(' ').replace(/(\p{Ll})- (\p{Ll})/gu, '$1$2').slice(0, 90) || c.title || c.group_name || '';
-
 /** Schaltplan, dessen Anschlüsse ausgewertet sind: der eigene des Fahrzeugs, sonst der des Modells. */
 function planOf(db, schematic) {
   if (!schematic) return null;
@@ -125,7 +123,11 @@ export function symptomHelp(db, { vehicle, models, docs, schematic }, text, { li
     const ranked = rank(query, rows.map((r) => analyse(r.label)));
     const best = ranked[0]?.score ?? 0;
     const bmkPage = bmkPageFinder(db, model, bmkDocuments(docs, model));
-    const comp = db.prepare('SELECT * FROM kb_components WHERE crane_model = ? AND bmk IN (?, ?) ORDER BY area IS NULL, id LIMIT 1');
+    const compRows = db.prepare('SELECT * FROM kb_components WHERE crane_model = ? AND bmk IN (?, ?) ORDER BY area IS NULL, id');
+    const comp = (bmk) => {
+      const list = compRows.all(model, bmk, `${bmk}*`);
+      return list.find((c) => germanName(c)) ?? list[0]; // dieselbe BMK steht oft in mehreren Sprachen da
+    };
     const scope = errorScope(db, vehicle, [model]);
     const codes = db.prepare(`SELECT code, short_text FROM kb_error_codes WHERE ${scope.sql} AND (long_text LIKE ? OR long_text LIKE ?) ORDER BY code LIMIT 4`);
     const seen = new Set();
@@ -144,8 +146,8 @@ export function symptomHelp(db, { vehicle, models, docs, schematic }, text, { li
       if (!parts.length && /^[A-Z]{1,2}\d{3,5}[A-Z]?$/.test(r.signal || '')) parts = [{ bmk: r.signal, via: 'pin' }];
       // Geber, Ventil, Schalter vor Steuergeräten
       parts = [...parts].sort((a, b) => /^A\d/.test(a.bmk) - /^A\d/.test(b.bmk)).slice(0, 3).map((p) => {
-        const c = comp.get(model, p.bmk, `${p.bmk}*`);
-        return { bmk: p.bmk, via: p.via, kind: partKind(p.bmk), name: c ? compName(c) : '', area: c?.area ?? null, bmk_page: bmkPage(p.bmk) };
+        const c = comp(p.bmk);
+        return { bmk: p.bmk, via: p.via, kind: partKind(p.bmk), name: c ? germanName(c) : '', area: c?.area ?? null, bmk_page: bmkPage(p.bmk) };
       });
       const known = codes.all(...scope.params, `%${r.tag}:${r.pin} %`, `%${r.tag}:${r.pin}`);
       const s = {
@@ -165,16 +167,16 @@ export function symptomHelp(db, { vehicle, models, docs, schematic }, text, { li
   const shown = new Set(signals.flatMap((s) => s.parts.map((p) => p.bmk)));
   const marks = models.map(() => '?').join(',');
   const comps = db.prepare(`SELECT * FROM kb_components WHERE crane_model IN (${marks})`).all(...models);
-  const cr = rank(query, comps.map((c) => analyse(`${compName(c)} ${c.group_name || ''} ${c.title || ''}`)));
+  const cr = rank(query, comps.map((c) => analyse(`${germanName(c)} ${looksForeign(c.group_name) ? '' : c.group_name || ''}`)));
   const components = [];
   const finders = new Map();
   for (const x of cr) {
     if (components.length >= 5 || x.score < cr[0].score * 0.75) break;
     const c = comps[x.i];
-    if (shown.has(c.bmk)) continue;
+    if (shown.has(c.bmk) || !germanName(c)) continue;
     shown.add(c.bmk);
     if (!finders.has(c.crane_model)) finders.set(c.crane_model, bmkPageFinder(db, c.crane_model, bmkDocuments(docs, c.crane_model)));
-    components.push({ bmk: c.bmk, model: c.crane_model, name: compName(c), area: c.area, kind: partKind(c.bmk), bmk_page: finders.get(c.crane_model)(c.bmk, c.wagon) });
+    components.push({ bmk: c.bmk, model: c.crane_model, name: germanName(c), area: c.area, kind: partKind(c.bmk), bmk_page: finders.get(c.crane_model)(c.bmk, c.wagon) });
   }
   // Grove: Meldungen der Kransteuerung
   const msgs = db.prepare(`SELECT title, remedy FROM kb_messages WHERE crane_model IN (${marks}) GROUP BY title`).all(...models);
