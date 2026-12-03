@@ -14,6 +14,7 @@ import {
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
 import { bmkDocuments, bmkPageFinder } from '../bmk-pages.js';
 import { knownCcsCodes, locationOf, messageParts, parseCcs, planPage, pinsOfPart, isGrove } from '../grove.js';
+import { partKind } from '../schematic.js';
 import { decorate, partSearch, savePartLink, saveVote } from '../help-extras.js';
 import { ccsCard, errorCard, errorDetails, groveModel, helpFor, symptomForText } from '../repair-help.js';
 import { AREAS } from '../../public/js/constants.js';
@@ -277,9 +278,12 @@ export function vehicleFileRoutes({ db, config }) {
       ${q ? `AND (bmk LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR area LIKE ? ESCAPE '\\' OR lsb_address LIKE ? ESCAPE '\\')` : ''}
       ORDER BY ${q ? 'bmk = ? DESC, bmk LIKE ? DESC,' : ''} wagon, bmk LIMIT 150`)
       .all(...models, ...(q ? [`${q}%`, p, p, p, p, q.toUpperCase(), `${q.toUpperCase()}%`] : []));
+    // Dieselbe BMK steht oft in mehreren Sprachen da: Einträge ohne deutschen Namen nur, wenn es keinen anderen gibt
+    const named = new Set(rows.filter((c) => componentName(c)).map((c) => `${c.crane_model}|${c.wagon}|${c.bmk}`));
     res.json({
-      components: rows.map((c) => ({
-        id: c.id, model: c.crane_model, wagon: c.wagon, bmk: c.bmk, name: componentName(c), area: c.area,
+      more: rows.length >= 150,
+      components: rows.filter((c) => componentName(c) || !named.has(`${c.crane_model}|${c.wagon}|${c.bmk}`)).map((c) => ({
+        id: c.id, model: c.crane_model, wagon: c.wagon, bmk: c.bmk, name: componentName(c) || partKind(c.bmk) || '', area: c.area,
         group: c.group_name, description: c.description, lsb_address: c.lsb_address,
         bmk_page: finders.get(c.crane_model)(c.bmk, c.wagon),
         ...(isGrove(c.crane_model) && schematic?.model === c.crane_model ? {

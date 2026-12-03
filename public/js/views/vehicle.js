@@ -490,7 +490,7 @@ async function mountFile(root, route, ctx, vehicleId) {
   }
 
   async function renderBauteile() {
-    const [{ components }, { documents }] = await Promise.all([
+    const [{ components, more }, { documents }] = await Promise.all([
       api(`/vehicles/${vehicleId}/kb/components?q=${encodeURIComponent(state.compQ)}`),
       api(`/vehicles/${vehicleId}/kb/docs`),
     ]);
@@ -513,7 +513,7 @@ async function mountFile(root, route, ctx, vehicleId) {
         <button class="btn" type="submit">Suchen</button>
       </form>
       <details class="card msg" ${state.compQ ? html`open` : ''}>
-        <summary><strong>${state.compQ ? 'Treffer' : 'Einzelne Bauteile'}</strong> <span class="muted small">(${components.length}${components.length >= 150 ? '+' : ''})</span></summary>
+        <summary><strong>${state.compQ ? 'Treffer' : 'Einzelne Bauteile'}</strong> <span class="muted small">(${components.length}${more ? '+' : ''})</span></summary>
       ${components.length ? html`<div class="table-wrap"><table class="data responsive">
         <thead><tr><th>BMK</th><th>Bezeichnung</th><th>Bereich</th><th>Wagen</th><th>${grove ? 'Anschluss' : 'LSB'}</th><th>${grove ? 'Schaltplan' : 'BMK-Liste'}</th>${grove ? html`<th>Lage am Kran</th>` : ''}</tr></thead>
         <tbody>${components.map((c) => html`<tr ${c.bmk_page ? html`class="clickable" data-action="page" data-id="${c.bmk_page.page_id}" title="${c.bmk_page.title} S. ${c.bmk_page.page_no} öffnen"`
@@ -526,7 +526,7 @@ async function mountFile(root, route, ctx, vehicleId) {
           <td data-label="BMK-Liste">${c.bmk_page ? html`<span class="link-btn">📖 S. ${c.bmk_page.page_no}</span>` : planOf(c) ? html`<span class="link-btn">📐 ${planOf(c).sheet_key || 'öffnen'}</span>` : html`<span class="muted">–</span>`}</td>
           ${grove ? html`<td data-label="Lage am Kran">${c.location ? locationButton(c.location, 'data-action') : '–'}</td>` : ''}</tr>`)}</tbody>
       </table></div>` : html`<p class="muted">Keine Treffer.</p>`}
-      ${components.length >= 150 ? html`<p class="muted small">Es werden die ersten 150 Treffer gezeigt – bitte Suche eingrenzen.</p>` : ''}
+      ${more ? html`<p class="muted small">Es werden nur die ersten Treffer gezeigt – bitte Suche eingrenzen.</p>` : ''}
       </details>`);
   }
 

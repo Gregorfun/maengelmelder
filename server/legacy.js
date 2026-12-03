@@ -12,7 +12,7 @@ import zlib from 'node:zlib';
 import { applyFleet } from './fleet.js';
 import { nowIso } from './services.js';
 import { CCS_SOURCE } from './ccs-code.js';
-import { looksForeign } from './german.js';
+import { germanFallback, germanName } from './german.js';
 
 export const WANTED = new Set([
   'locations', 'vehicles', 'repairs', 'vehicle_data_sheets', 'vehicle_documents', 'archived_defect_lists',
@@ -328,11 +328,7 @@ export function errorScope(db, vehicle, models) {
 
 /** Erste sinnvolle Zeile als Name eines Bauteils (wie in der Plattform). */
 export function componentName(c) {
-  for (const line of String(c.description || '').split('\n')) {
-    const l = line.trim();
-    if (l && !l.toUpperCase().startsWith('LSB') && !/^\d+$/.test(l) && !looksForeign(l)) return l;
-  }
-  return [c.title, c.group_name].find((t) => t && !looksForeign(t)) || '';
+  return germanName(c) || germanFallback(c);
 }
 
 /** Blatt-Titel aus dem Seitentext eines Schaltplans (erste Zeile). */

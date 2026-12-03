@@ -14,7 +14,7 @@ const SETS = {
     point component carrier resistor diagnosis plug supply luffing pump activation loudspeaker speaker indicator illumination
     sliding beams rotating charge downstream author issue fuel contact gas pedal wiper screen charging operation inductive
     operator shut air central lubrication camera supervise lock door house antenna mirror fan mounting floodlight auxiliary
-    remote signal horn seat window washer`),
+    remote signal horn seat window washer angle hoist gear head pneumatic connection socket`),
   fr: words(`
     et pour avec le la les des du de sur gauche droite avant arrière haut bas interrupteur soupape capteur pression cabine
     faisceau commande éclairage prise fusible chauffage moteur boîte essieu flèche treuil frein direction système hydraulique
@@ -62,7 +62,16 @@ export function germanScore(text) {
 export const looksForeign = (text) => germanScore(text) < 0;
 
 // Ab hier folgen in verklebten Beschreibungen LSB-Adressen, Seitenfuß oder Reste anderer Spalten
-const STOP_LINE = /^(LSB (Adr|Dir)|Hinweis$|liebherr$|LT[MCF][ \d]|\(aus älterer|Copyright|Customer Service|[A-F0-9]$|- ?\d+ ?-$)/i;
+const STOP_LINE = /^(LSB (\w )?(Adr|Dir)|Hinweis$|liebherr$|LT[MCF][ \d]|\(aus älterer|Copyright|Customer Service|[A-F0-9]$|- ?\d+ ?-$)/i;
+
+// „60 W“, „2 6“, „(sz. fig.)“ sind Reste eines Eintrags, kein Name
+const hasWord = (s) => (s.replace(/\(sz\. fig\.\)|liebherr/gi, '').match(/\p{L}{3,}/gu) || []).length > 0;
+
+/** „Druckregelventil PCV Pressure-“: angefangene Übersetzung am Ende der Zeile abschneiden. */
+function dropForeignEnd(s) {
+  const m = /^(.+?)[\s/]+(\p{L}+)-$/u.exec(s);
+  return m && looksForeign(m[2]) ? m[1] : s;
+}
 
 /** Deutscher Name eines Bauteils (kb_components) oder '' – fremdsprachige Zeilen fallen weg. */
 export function germanName(c, max = 90) {
@@ -78,7 +87,16 @@ export function germanName(c, max = 90) {
     lines.push(l);
     if (lines.length >= 5) break;
   }
-  const name = lines.join(' ').replace(/(\p{Ll})- (\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').replace(/[\s,;]+$/, '').trim();
-  if (!name || looksForeign(name)) return '';
-  return name.length > max ? `${name.slice(0, max).replace(/[\s,;(]+\S*$/, '')} …` : name;
+  const name = lines.join(' ').replace(/(\p{Ll})- (?!(?:und|oder|and)\b)(\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').replace(/[\s,;]+$/, '').trim();
+  const clean = dropForeignEnd(name);
+  if (!hasWord(clean) || looksForeign(clean)) return '';
+  return clean.length > max ? `${clean.slice(0, max).replace(/[\s,;(]+\S*$/, '')} …` : clean;
+}
+
+/** Ohne sicheren deutschen Namen: erste Zeile, wenn sie nicht fremd ist; Titel oder Gruppe nur ohne Beschreibung. */
+export function germanFallback(c) {
+  const ok = (t) => t && hasWord(t) && !STOP_LINE.test(t) && !looksForeign(t);
+  const first = String(c.description || '').split('\n').map((l) => l.trim()).find((l) => l && !/^LSB/i.test(l) && !/^\d+$/.test(l));
+  if (first) return ok(first) || /^F\d+ - F\d+$/.test(first) ? first : '';
+  return [c.title, c.group_name].find(ok) || '';
 }
