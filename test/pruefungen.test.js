@@ -10,6 +10,7 @@ import { createApp } from '../server/app.js';
 import { createUser } from '../server/services.js';
 import { addMonths, checkInspectionReminders, statusOf } from '../server/inspections.js';
 import { mergeUsers } from '../server/merge-users.js';
+import { readXlsx } from '../server/xlsx.js';
 
 let dir; let db; let server; let base; let config;
 const jar = {};
@@ -118,6 +119,48 @@ describe('Prüffristen anlegen und lesen', () => {
     assert.equal((await req('m1', 'POST', '/api/inspections', { vehicle_id: kran, kind: 'hu', due_date: ymd(100) })).status, 403);
     assert.equal((await req('d1', 'POST', `/api/inspections/${huId}/done`, { done_date: ymd(0) })).status, 403);
     assert.equal((await req('d1', 'DELETE', `/api/inspections/${huId}`)).status, 403);
+  });
+});
+
+describe('Excel-Liste und Fahrauftrag', () => {
+  async function download(who, url) {
+    const res = await fetch(base + url, { headers: { Cookie: jar[who] } });
+    return { status: res.status, type: res.headers.get('content-type'), disp: res.headers.get('content-disposition'), buf: Buffer.from(await res.arrayBuffer()) };
+  }
+  test('Excel-Liste: zwei Blätter, überfällige HU oben, Datum als Datum', async () => {
+    const r = await download('d1', '/api/inspections/export.xlsx');
+    assert.equal(r.status, 200);
+    assert.match(r.type, /spreadsheetml/);
+    assert.match(r.disp, /Prueffristen-\d{4}-\d{2}-\d{2}\.xlsx/);
+    const [list, perVehicle] = readXlsx(r.buf);
+    assert.equal(list.name, 'Prüffristen');
+    assert.equal(perVehicle.name, 'Je Fahrzeug');
+    assert.equal(list.rows[2].cells[0], 'Status');
+    const first = list.rows[3].cells;
+    assert.equal(first[0], 'Überfällig');
+    assert.equal(first[1], '240');
+    assert.equal(first[6], ymd(-3));
+    assert.match(first[7], /seit 3 Tagen überfällig/);
+    assert.equal(list.rows.length, 3 + 3);
+    assert.equal(perVehicle.rows[3].cells[1], '240');
+  });
+  test('Excel-Liste übernimmt die Filter', async () => {
+    const r = await download('w1', '/api/inspections/export.xlsx?status=bald&q=1012');
+    const [list] = readXlsx(r.buf);
+    assert.equal(list.rows.length, 3 + 2);
+    assert.match(list.rows[1].cells[0], /Filter: Bald fällig, Suche „1012“/);
+    assert.ok(list.rows.slice(3).every((x) => x.cells[0] === 'Bald fällig'));
+  });
+  test('Excel-Liste: Fahrer hat keinen Zugriff', async () => {
+    assert.equal((await download('f1', '/api/inspections/export.xlsx')).status, 403);
+  });
+  test('Fahrauftrag: Druckseite und Fahrzeugdaten mit Kennzeichen', async () => {
+    const page = await fetch(`${base}/druck/pruefauftrag/${lkw}`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /druck-pruefauftrag\.js/);
+    const r = await req('d1', 'GET', `/api/inspections/vehicle/${lkw}`);
+    assert.equal(r.data.vehicle.plate, 'SO-FB 240');
+    assert.ok(r.data.inspections.some((i) => i.status === 'ueberfaellig'));
   });
 });
 

@@ -73,6 +73,7 @@ export function createApp({ config, db, logger = console, aiClient }) {
 
   // ---------- Druckseiten (eigene Routen mit Print-CSS)
   app.get('/druck/auftrag/:id', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'druck', 'auftrag.html')));
+  app.get('/druck/pruefauftrag/:id', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'druck', 'pruefauftrag.html')));
   app.get('/druck/qr-aufkleber', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'druck', 'qr-aufkleber.html')));
 
   // QR-Decoder für Browser ohne BarcodeDetector (iPhone, Firefox) – lokal ausgeliefert, kein CDN

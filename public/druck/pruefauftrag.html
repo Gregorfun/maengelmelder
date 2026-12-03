@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fahrauftrag Prüfung – Mängelmelder</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/print.css">
+  <script type="module" src="/js/druck-pruefauftrag.js"></script>
+</head>
+<body>
+  <div class="no-print toolbar">
+    <button type="button" id="print-btn">🖨️ Drucken</button>
+    <button type="button" id="close-btn">Schließen</button>
+    <label>Fahrer <input id="f-driver" placeholder="Name (optional)"></label>
+    <label>Prüfstelle <input id="f-place" placeholder="z. B. TÜV Süd, Musterstr. 1"></label>
+    <label>Termin <input id="f-when" type="datetime-local"></label>
+    <label><input type="checkbox" id="f-soon" checked> bald fällige mitnehmen</label>
+    <span class="hint">Leere Felder bleiben zum Ausfüllen von Hand frei.</span>
+  </div>
+  <main id="doc" class="pa-doc"><p>Wird geladen …</p></main>
+</body>
+</html>

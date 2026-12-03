@@ -27,7 +27,8 @@ export async function mount(root, route) {
 
   setHtml(root, html`<section class="page wide">
     <div class="page-head"><h1>Prüffristen</h1>
-      <div class="row"><button class="btn" data-action="imports" hidden>Letzte Importe</button>
+      <div class="row"><button class="btn" data-action="export" title="Aktuelle Liste (mit den gewählten Filtern) als Excel-Datei">⇩ Excel-Liste</button>
+        <button class="btn" data-action="imports" hidden>Letzte Importe</button>
         <button class="btn" data-action="import" hidden>⇪ Excel importieren</button>
         <button class="btn btn-primary" data-action="new" hidden>+ Prüffrist</button></div></div>
     <div id="insp-tiles" class="insp-tiles"></div>
@@ -82,6 +83,9 @@ export async function mount(root, route) {
       f.status = f.status === el.dataset.key ? '' : el.dataset.key;
       $('select[name=status]', root).value = f.status;
       render();
+    } else if (el.dataset.action === 'export') {
+      const p = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+      location.href = `/api/inspections/export.xlsx${p.size ? `?${p}` : ''}`;
     } else if (el.dataset.action === 'import') {
       try {
         if (await importDialog()) await load();

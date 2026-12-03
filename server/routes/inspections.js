@@ -4,11 +4,12 @@ import { Router } from 'express';
 import multer from 'multer';
 import { can, requirePerm } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
-import { INSPECTION_KINDS, find, keysOf } from '../../public/js/constants.js';
+import { INSPECTION_KINDS, INSPECTION_STATUS, VEHICLE_TYPES, find, keysOf, labelOf } from '../../public/js/constants.js';
 import { addMonths, countInspections, getInspection, listInspections } from '../inspections.js';
 import { berlinDate, nowIso } from '../services.js';
 import { applyImport, buildItems, detectLayout, listImports, templateCsv, undoImport, vehicleIndex } from '../inspection-import.js';
 import { readTable } from '../xlsx.js';
+import { inspectionWorkbook } from '../inspection-export.js';
 import { decodeName } from '../uploads.js';
 
 const KIND_KEYS = keysOf(INSPECTION_KINDS);
@@ -50,13 +51,36 @@ export default function inspectionRoutes({ db }) {
     return f;
   }
 
-  r.get('/', requireReader, (req, res) => {
+  /** Liste nach den Filtern der Übersicht (status, kind, type, q). */
+  function filtered(query) {
     let list = listInspections(db);
-    const { status, kind, type } = req.query;
+    const { status, kind, type } = query;
+    const q = String(query.q || '').trim().toLowerCase();
     if (status) list = list.filter((i) => (status === 'faellig' ? ['ueberfaellig', 'bald'].includes(i.status) : i.status === status));
     if (kind) list = list.filter((i) => i.kind === kind);
     if (type) list = list.filter((i) => i.vehicle.type === type);
+    if (q) list = list.filter((i) => `${i.vehicle.number} ${i.vehicle.name} ${i.vehicle.plate || ''} ${i.label} ${i.notes}`.toLowerCase().includes(q));
+    return list;
+  }
+
+  r.get('/', requireReader, (req, res) => {
+    const list = filtered(req.query);
     res.json({ inspections: list, today: berlinDate(), can_edit: can(req.user, 'pruef_bearbeiten'), can_finish_early: can(req.user, 'pruef_vorzeitig') });
+  });
+
+  /** Aktuelle Liste als Excel-Datei (mit denselben Filtern wie die Übersicht). */
+  r.get('/export.xlsx', requireReader, (req, res) => {
+    const today = berlinDate();
+    const { status, kind, type } = req.query;
+    const filterText = [
+      status === 'faellig' ? 'Fällig (überfällig + bald)' : status ? labelOf(INSPECTION_STATUS, status) : '',
+      kind ? labelOf(INSPECTION_KINDS, kind) : '',
+      type ? labelOf(VEHICLE_TYPES, type) : '',
+      req.query.q ? `Suche „${String(req.query.q).trim().slice(0, 60)}“` : '',
+    ].filter(Boolean).join(', ');
+    const buf = inspectionWorkbook(filtered(req.query), { today, filterText });
+    res.setHeader('Content-Disposition', `attachment; filename="Prueffristen-${today}.xlsx"`);
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(buf);
   });
 
   /* ---------- Excel-Import (Werkstatt und Admin) */
@@ -103,7 +127,7 @@ export default function inspectionRoutes({ db }) {
 
   r.get('/vehicle/:vid', requireReader, (req, res) => {
     const vid = id(req.params.vid, 'Fahrzeug');
-    const vehicle = db.prepare('SELECT id, number, name, type FROM vehicles WHERE id = ?').get(vid);
+    const vehicle = db.prepare('SELECT id, number, name, type, plate, vin, location FROM vehicles WHERE id = ?').get(vid);
     if (!vehicle) throw notFound('Fahrzeug');
     res.json({ vehicle, inspections: listInspections(db, { vehicleId: vid }), today: berlinDate(), can_edit: can(req.user, 'pruef_bearbeiten'),
       can_finish_early: can(req.user, 'pruef_vorzeitig') });
