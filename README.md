@@ -506,6 +506,13 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   aus `schaltplan-<Fahrzeugnr>`. So eingelesen für #1053, #1052 und #1003 (dort fehlt im Plan die Sicherungstabelle des Oberwagens, sie kommt mit Hinweis aus dem Modell-Plan):
   `handbuch:import -- LTM1250-5.1 schaltplan-1053 "Schaltplan Elektrik (#1053)" spl.pdf --blaetter index.json`,
   `schaltplan:import -- index.json`, `fehlercodes:import -- liste.json` (aus `scripts/fehlercodeliste-index.py`).
+- **Hilfe nach Symptom** (`server/symptoms.js`): Wörter der Meldung → Signale im Schaltplan (Bauteil, Anschluss, Sicherung, Codes),
+  Bauteile der BMK-Liste, Grove-Meldungen und ähnliche Reparaturen (Historie, Einsatzberichte, erfasste Ursachen).
+  In der Fahrzeugakte über die Suche im Reiter „Fehlercodes“.
+- **Geführte Fehlersuche, Bestätigen, Ersatzteile** (`server/help-extras.js`, `public/js/repair-tools.js`): Ergebnisse der Schritte je
+  Auftrag (`order_checks`), „stimmt / stimmt nicht“ je Anschluss (`kb_confirmations`), Artikelnummer je Fahrzeug und
+  Kennzeichen (`part_links`, Suche in den Dokumenten `ersatzteilkatalog-<Nr>`). Der Leitungsweg wird auf der
+  Schaltplanseite markiert (nur Liebherr).
 - **BMK-Seiten:** Kennzeichen auf der Karte (Messpunkt, Bauteil an der Leitung, LSB-Teilnehmer, Sicherung) sind Links
   auf die Seite der Original-BMK-Liste, auf der das Bauteil steht (fahrzeugeigene Fassung, wenn vorhanden). Ebenso sind die
   Treffer der Bauteilsuche in der Fahrzeugakte anklickbar (`server/bmk-pages.js`).

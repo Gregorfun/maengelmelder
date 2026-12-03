@@ -164,6 +164,7 @@ export function traceSignal(db, model, point, document = 'schaltplan') {
     AND pin GLOB '[0-9]*A' LIMIT 1`).pluck();
   for (const f of fuses) f.rating = rating.get(model, document, f.bmk)?.replace(/A$/, ' A') ?? null;
   const page = pages.get(start.page_no);
+  const marked = marksOf(db, model, document, pins, start, pages);
   return {
     document,
     page_id: page?.id ?? null,
@@ -177,7 +178,34 @@ export function traceSignal(db, model, point, document = 'schaltplan') {
     cables: cables.slice(0, 4),
     parts: parts.slice(0, 6),
     fuses: fuses.slice(0, 4),
+    marks: marked.find((m) => m.page_id === page?.id)?.marks ?? null,
+    pages: marked,
   };
+}
+
+const PAGE = { w: 842, h: 595 }; // A4 quer, darauf rechnet scripts/schaltplan-index.py um
+
+/** Leitungsweg je Seite als Markierungen in Prozent der Seite (nur Liebherr-Pläne im Maß A4 quer). */
+function marksOf(db, model, document, pins, start, pages) {
+  if (!/^LT/.test(model)) return [];
+  const wire = db.prepare('SELECT x, y0, y1 FROM kb_schematic_wires WHERE crane_model = ? AND document = ? AND page_no = ? AND wire = ?');
+  const pct = (v, full) => Math.round((v / full) * 1000) / 10;
+  const out = new Map();
+  for (const p of [start, ...pins]) {
+    const pg = pages.get(p.page_no);
+    if (!pg || p.x > PAGE.w + 2 || p.y > PAGE.h + 2) continue;
+    if (!out.has(p.page_no)) out.set(p.page_no, { page_id: pg.id, sheet_key: pg.sheet_key, marks: [], wires: new Set() });
+    const o = out.get(p.page_no);
+    if (o.marks.length < 24 && !o.marks.some((m) => m.l === `${p.tag}:${p.pin}`)) {
+      o.marks.push({ x: pct(p.x, PAGE.w), y: pct(p.y, PAGE.h), l: `${p.tag}:${p.pin}`, s: p.id === start.id || undefined });
+    }
+    if (p.wire != null && !o.wires.has(p.wire)) {
+      o.wires.add(p.wire);
+      const w = wire.get(model, document, p.page_no, p.wire);
+      if (w) o.marks.push({ x: pct(w.x, PAGE.w), y: pct(w.y0, PAGE.h), y1: pct(w.y1, PAGE.h) });
+    }
+  }
+  return [...out.values()].map(({ wires, ...o }) => o).slice(0, 4);
 }
 
 /** Seite im Schaltplan, auf der ein Bauteil gezeichnet ist (für den Knopf am LSB-Teilnehmer). */

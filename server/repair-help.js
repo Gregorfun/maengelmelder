@@ -11,6 +11,7 @@ import {
 import { bmkDocuments, bmkPageFinder, errorListDocuments, errorListPage } from './bmk-pages.js';
 import { ccsDetails, ccsSteps, ccsTitle, isGrove, parseCcs } from './grove.js';
 import { fusesFor } from './fuses.js';
+import { similarCases, symptomHelp } from './symptoms.js';
 import { hasSchematicIndex, partKind, partPage, traceSignal } from './schematic.js';
 
 /* ------------------------------------------------------------------ Text zerlegen */
@@ -791,12 +792,40 @@ export function ccsCard(db, model, code, schematic = null, { docs = null } = {})
 /** Grove-Modell eines Fahrzeugs (für CCS-Codes) oder null. */
 export const groveModel = (models) => models.find(isGrove) ?? null;
 
+/** Hilfe nach Symptom und ähnliche Reparaturen zu den Meldungen eines Auftrags. */
+export function symptomForOrder(db, orderId) {
+  const v = db.prepare('SELECT v.* FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?').get(orderId);
+  if (!v) return { symptom: null, similar: null };
+  const text = db.prepare('SELECT description FROM reports WHERE order_id = ? ORDER BY created_at').pluck().all(orderId).join('\n');
+  return symptomForText(db, v, text, { excludeOrder: orderId });
+}
+
+export function symptomForText(db, v, text, { excludeOrder = null } = {}) {
+  const models = modelsForVehicle(v, kbModels(db));
+  const docs = documentsForVehicle(db, v, models);
+  const schematic = docs.find((d) => d.document.startsWith('schaltplan') && d.sheets > 0) || null;
+  const ctx = { vehicle: v, models, docs, schematic };
+  // Meldungen mit mehreren Punkten („- …“) einzeln auswerten, sonst vermischen sich die Wörter
+  const items = text.split(/\n+/).map((l) => l.trim()).filter((l) => l.length >= 5).slice(0, 8);
+  const many = items.length > 1;
+  const uniq = (list, key) => [...new Map(list.map((x) => [x[key], x])).values()];
+  const found = items.map((i) => symptomHelp(db, ctx, i, { limit: many ? 2 : 4 })).filter(Boolean);
+  const symptom = found.length ? {
+    signals: uniq(found.flatMap((f) => f.signals), 'key').slice(0, 6),
+    components: uniq(found.flatMap((f) => f.components), 'bmk').slice(0, 6),
+    messages: uniq(found.flatMap((f) => f.messages), 'title').slice(0, 4),
+  } : null;
+  const sims = items.map((i) => similarCases(db, ctx, i, { excludeOrder, limit: many ? 3 : 6 })).filter(Boolean);
+  const cases = uniq(sims.flatMap((s) => s.cases), 'text').slice(0, 8);
+  const sum = (k) => sims.reduce((n, s) => n + s[k], 0);
+  return { symptom, similar: cases.length ? { cases, total: sum('total'), same_vehicle: sum('same_vehicle'), same_model: sum('same_model') } : null };
+}
+
 /** Karten zu allen Fehlercodes, die in den Meldungen eines Auftrags stehen (je Code ein Eintrag). */
 export function errorCardsForOrder(db, orderId) {
   const v = db.prepare('SELECT v.id, v.number, v.name, v.type, v.kb_model FROM orders o JOIN vehicles v ON v.id = o.vehicle_id WHERE o.id = ?').get(orderId);
   if (!v) return [];
-  const texts = db.prepare('SELECT description FROM reports WHERE order_id = ? ORDER BY created_at').pluck().all(orderId);
-  const codes = codesInText(texts.join(' '));
+  const codes = codesInText(db.prepare('SELECT description FROM reports WHERE order_id = ? ORDER BY created_at').pluck().all(orderId).join(' '));
   if (!codes.length) return [];
   const models = modelsForVehicle(v, kbModels(db));
   if (!models.length) return [];
@@ -844,6 +873,8 @@ export function markShared(cards) {
 
 const RESOLVED = { ja: 1, nein: 0, unbekannt: null };
 
+export const NO_CODE = 'OHNE CODE';
+
 /**
  * Angaben beim Abschluss prüfen: [{ code, cause, part, resolved: 'ja'|'nein'|'unbekannt' }].
  * Nur Codes aus den Meldungen des Auftrags; ganz leere Angaben werden übergangen.
@@ -852,6 +883,7 @@ export function cleanFindings(raw, cards) {
   if (raw == null) return [];
   if (!Array.isArray(raw)) throw new HttpError(400, 'Angaben zu den Fehlercodes sind ungültig.');
   const known = new Map(cards.map((c) => [c.code, c.model]));
+  known.set(NO_CODE, null); // Auftrag ohne Fehlercode: Ursache zum Symptom
   const out = [];
   for (const f of raw.slice(0, 10)) {
     const code = String(f?.code || '').toUpperCase();

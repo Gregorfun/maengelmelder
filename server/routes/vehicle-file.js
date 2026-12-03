@@ -14,7 +14,8 @@ import {
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
 import { bmkDocuments, bmkPageFinder } from '../bmk-pages.js';
 import { knownCcsCodes, locationOf, messageParts, parseCcs, planPage, pinsOfPart, isGrove } from '../grove.js';
-import { ccsCard, errorCard, errorDetails, groveModel, helpFor } from '../repair-help.js';
+import { decorate, partSearch, savePartLink, saveVote } from '../help-extras.js';
+import { ccsCard, errorCard, errorDetails, groveModel, helpFor, symptomForText } from '../repair-help.js';
 import { AREAS } from '../../public/js/constants.js';
 
 const RANK = `CASE r.readiness WHEN 'nicht' THEN 0 WHEN 'eingeschraenkt' THEN 1 ELSE 2 END`;
@@ -243,8 +244,7 @@ export function vehicleFileRoutes({ db, config }) {
         .all(...scope.params, p, p, p, q.toUpperCase(), `${q.toUpperCase()}%`);
     } else {
       // Codes aus offenen Meldungen des Fahrzeugs
-      const texts = db.prepare(`SELECT description FROM reports WHERE vehicle_id = ? AND status IN ('neu','auftrag')`).pluck().all(v.id);
-      mentioned = codesInText(texts.join(' '));
+      mentioned = codesInText(db.prepare(`SELECT description FROM reports WHERE vehicle_id = ? AND status IN ('neu','auftrag')`).pluck().all(v.id).join(' '));
       rows = mentioned.length
         ? db.prepare(`SELECT * FROM kb_error_codes WHERE ${scope.sql} AND code IN (${inList(mentioned)}) ORDER BY code`)
           .all(...scope.params, ...mentioned)
@@ -259,7 +259,11 @@ export function vehicleFileRoutes({ db, config }) {
       ccs = q ? (exact ? [q.trim()] : known.map((k) => k.code).filter((c) => c.includes(q.trim()))) : mentioned.filter(parseCcs);
       ccs = ccs.slice(0, 5).map((c) => ccsCard(db, grove, c, ctx.schematic, { docs: ctx.docs }));
     }
-    res.json({ models: ctx.models, mentioned, known_ccs: known, errors: [...ccs, ...rows.map((e, i) => errorJson(e, ctx, i < 5))] });
+    const errors = [...ccs, ...rows.map((e, i) => errorJson(e, ctx, i < 5))];
+    // Suche nach einem Symptom statt nach einem Code: Signale, Bauteile und ähnliche Reparaturen
+    const help = q && !/^[0-9A-F]{4,6}$|^E\d{1,3}$|^\d{4}\./i.test(q.trim()) ? symptomForText(db, v, q) : { symptom: null, similar: null };
+    decorate(db, { cards: errors, symptom: help.symptom }, { vehicleId: v.id, userId: req.user.id });
+    res.json({ models: ctx.models, mentioned, known_ccs: known, errors, ...help });
   });
 
   r.get('/:id/kb/components', workshop, (req, res) => {
@@ -334,6 +338,17 @@ export function vehicleFileRoutes({ db, config }) {
     res.json({ hits });
   });
 
+  // Ersatzteile: Suche in den Katalogen des Fahrzeugs, Zuordnung zu einem Kennzeichen merken
+  r.get('/:id/kb/parts', workshop, (req, res) => {
+    const v = loadVehicle(req);
+    res.json({ parts: partSearch(db, kbContext(v).docs, text(req.query.q, 'Suche', { required: true, max: 100 })) });
+  });
+
+  r.put('/:id/kb/part-link', workshop, (req, res) => {
+    const v = loadVehicle(req);
+    res.json({ link: savePartLink(db, v.id, req.user.id, req.body ?? {}, new Date().toISOString()) });
+  });
+
   r.get('/:id/kb/messages', workshop, (req, res) => {
     const v = loadVehicle(req);
     const { models, docs, schematic } = kbContext(v);
@@ -387,6 +402,11 @@ export function kbRoutes({ db, config, logger }) {
       WHERE kb_pages_fts MATCH ? AND p.crane_model = 'Schulung' ${doc ? 'AND p.document = ?' : ''}
       ORDER BY rank LIMIT 60`).all(words.map((w) => `"${w}"*`).join(' '), ...(doc ? [doc] : []));
     res.json({ hits });
+  });
+
+  // „stimmt“ / „stimmt nicht“ zu einem Leitungsweg aus dem Schaltplan
+  r.post('/bestaetigen', (req, res) => {
+    res.json({ votes: saveVote(db, req.user.id, req.body ?? {}, new Date().toISOString()) });
   });
 
   // „Fehler melden“ auf einer Karte der Fehlercode-Hilfe → Nachricht an alle Admins

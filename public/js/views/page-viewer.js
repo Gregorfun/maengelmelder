@@ -3,7 +3,9 @@
 import { api } from '../api.js';
 import { html, setHtml } from '../util.js';
 
-export function openPageViewer(pageId) {
+/** marks: Markierungen des Leitungswegs als JSON ([{ x, y, l, s } | { x, y, y1 }] in Prozent der Seite), gelten nur für diese Seite. */
+export function openPageViewer(pageId, marks = null) {
+  const path = marks ? JSON.parse(marks) : [];
   const dlg = document.createElement('dialog');
   dlg.className = 'viewer';
   document.body.append(dlg);
@@ -41,12 +43,19 @@ export function openPageViewer(pageId) {
         ${showText || !page.has_pdf
           ? html`${page.has_pdf ? '' : html`<p class="hint">Zu diesem Dokument liegt kein Original-PDF vor – es wird der ausgelesene Text gezeigt.</p>`}<pre class="viewer-text">${page.text}</pre>`
           : html`<p class="muted small viewer-loading">Seite wird aufbereitet …</p>
-                 <img class="viewer-img" alt="${page.title}, Seite ${page.page_no}" src="/api/kb/pages/${page.id}/image">`}
+                 <div class="viewer-sheet"><img class="viewer-img" alt="${page.title}, Seite ${page.page_no}" src="/api/kb/pages/${page.id}/image">
+                 ${page.id === pageId && path.length ? html`<svg class="viewer-marks" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                   ${path.filter((m) => m.y1 !== undefined).map((m) => html`<line x1="${m.x}" x2="${m.x}" y1="${m.y}" y2="${m.y1}"></line>`)}
+                   ${path.filter((m) => m.y1 === undefined).map((m) => html`<ellipse class="${m.s ? 'start' : ''}" cx="${m.x}" cy="${m.y}" rx="0.9" ry="1.27"><title>${m.l}</title></ellipse>`)}
+                 </svg>` : ''}</div>`}
       </div>`);
     const img = dlg.querySelector('.viewer-img');
     if (img) {
-      img.style.width = `${zoom * 100}%`;
-      img.addEventListener('load', () => dlg.querySelector('.viewer-loading')?.remove());
+      img.parentElement.style.width = `${zoom * 100}%`;
+      img.addEventListener('load', () => {
+        dlg.querySelector('.viewer-loading')?.remove();
+        dlg.querySelector('.viewer-marks .start')?.scrollIntoView({ block: 'center', inline: 'center' });
+      });
       img.addEventListener('error', () => {
         const p = dlg.querySelector('.viewer-loading');
         if (p) p.textContent = 'Bild konnte nicht erzeugt werden – bitte „Text“ oder „PDF“ nutzen.';
@@ -67,7 +76,7 @@ export function openPageViewer(pageId) {
     } else if (a === 'in' || a === 'out') {
       zoom = Math.min(4, Math.max(0.5, zoom * (a === 'in' ? 1.4 : 1 / 1.4)));
       const img = dlg.querySelector('.viewer-img');
-      if (img) img.style.width = `${zoom * 100}%`;
+      if (img) img.parentElement.style.width = `${zoom * 100}%`;
     }
   });
   dlg.addEventListener('keydown', (e) => {

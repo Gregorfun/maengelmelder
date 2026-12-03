@@ -704,6 +704,40 @@ const MIGRATIONS = [
   ALTER TABLE orders ADD COLUMN duration_days REAL;
   ALTER TABLE orders ADD COLUMN duration_hours REAL;
   `,
+
+  // Reparaturhilfe: geführte Prüfschritte, Bewertung der Leitungswege, gemerkte Ersatzteile
+  `
+  CREATE TABLE order_checks (
+    order_id    INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    code        TEXT NOT NULL,
+    step        TEXT NOT NULL,
+    result      TEXT NOT NULL CHECK (result IN ('ok', 'nok', 'uebersprungen')),
+    note        TEXT,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (order_id, code, step)
+  );
+  CREATE TABLE kb_confirmations (
+    crane_model TEXT NOT NULL,
+    document    TEXT NOT NULL,
+    point       TEXT NOT NULL,
+    vote        TEXT NOT NULL CHECK (vote IN ('stimmt', 'falsch')),
+    note        TEXT,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (crane_model, document, point, user_id)
+  );
+  CREATE TABLE part_links (
+    vehicle_id  INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+    bmk         TEXT NOT NULL,
+    article_no  TEXT NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    page_id     INTEGER,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (vehicle_id, bmk)
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

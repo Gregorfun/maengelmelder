@@ -512,7 +512,12 @@ details.msg summary { cursor: pointer; }
   padding: .5rem .75rem; padding-top: max(.5rem, env(safe-area-inset-top)); background: var(--surface); border-bottom: 1px solid var(--border); }
 .viewer-title { min-width: 0; line-height: 1.3; }
 .viewer-body { height: calc(100% - 64px); overflow: auto; padding: .75rem; -webkit-overflow-scrolling: touch; }
-.viewer-img { display: block; max-width: none; margin: 0 auto; background: #fff; box-shadow: var(--shadow); }
+.viewer-sheet { position: relative; margin: 0 auto; }
+.viewer-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.viewer-marks line { stroke: #e11d48; stroke-width: 5; stroke-opacity: .35; vector-effect: non-scaling-stroke; }
+.viewer-marks ellipse { fill: #e11d48; fill-opacity: .25; stroke: #e11d48; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.viewer-marks .start { fill: #f59e0b; fill-opacity: .45; stroke: #b45309; stroke-width: 3; }
+.viewer-img { display: block; width: 100%; max-width: none; margin: 0 auto; background: #fff; box-shadow: var(--shadow); }
 .viewer-text { white-space: pre-wrap; font-family: var(--mono); font-size: .85rem; background: var(--surface); padding: 1rem; border-radius: var(--radius-sm); }
 
 /* ---------- Hochzeit mit der Werkstatt-Plattform: Dispo, Kalender, Pflege der Akte, KI ---------- */
@@ -666,6 +671,28 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 .small-head { font-size: 1rem; margin: 1.2rem 0 .5rem; }
 .meister-check { display: flex; gap: .3rem; align-items: center; margin-top: .3rem; white-space: nowrap; }
 .veh-plate-form input::placeholder { text-transform: none; letter-spacing: 0; font-size: .95rem; }
+
+/* Reparaturhilfe: geführte Fehlersuche, Bestätigen, Ersatzteile, Symptom */
+.hilfe, .hilfe-schritte li { overflow-wrap: anywhere; }
+.hilfe dd { min-width: 0; }
+.hilfe .kv { grid-template-columns: minmax(0, max-content) minmax(60%, 1fr); gap: .25rem .75rem; }
+.hilfe-schritte { grid-template-columns: minmax(0, 1fr); }
+.pruef-stand { display: flex; align-items: center; gap: .5rem; margin-bottom: .4rem; }
+.pruef-stand progress { width: 8rem; }
+.pruef-jetzt { padding: .6rem; border: 2px solid var(--primary); border-radius: 8px; background: var(--blue-bg); }
+.pruef-knoepfe { display: grid; gap: .4rem; margin-top: .5rem; }
+.pruef-knoepfe .btn { min-height: 44px; }
+.pruef-zeichen { border: 0; background: none; font-weight: 700; font-size: 1.1rem; cursor: pointer; padding: 0 .25rem; min-width: 1.6rem; }
+.pruef-ok .pruef-zeichen { color: var(--green); }
+.pruef-nok .pruef-zeichen { color: var(--red); }
+.pruef-ok > span:not(.tag), .pruef-uebersprungen > span:not(.tag) { color: var(--muted); }
+.pruef-hinweis { margin-top: .3rem; padding: .4rem .6rem; border-left: 3px solid var(--red); }
+.hilfe-votum { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .5rem; }
+.hilfe-votum .btn.on { outline: 2px solid var(--primary); }
+.hilfe-teil { display: inline-block; white-space: normal; max-width: 100%; padding-inline: .25rem; overflow-wrap: normal; text-align: left; }
+.teil-zeile { display: flex; gap: .6rem; align-items: flex-start; padding: .4rem 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.symptom > summary { cursor: pointer; padding: .2rem 0; }
+.aehnlich li { padding: .35rem 0; border-bottom: 1px solid var(--border); }
 
 /* Reparaturhilfe zu Fehlercodes */
 .hilfe h4 { margin: .8rem 0 .3rem; font-size: .95rem; }

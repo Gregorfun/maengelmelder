@@ -6,8 +6,9 @@ import {
 } from '../components.js';
 import { confirmDialog } from '../dialog.js';
 import {
-  checkedStepsText, errorHelpCard, findingsForm, findingsView, loadChecks, saveChecks,
+  errorHelpCard, findingsForm, findingsView, noCodeCard,
 } from '../repair-help-view.js';
+import { checksText, similarBlock, symptomBlock } from '../repair-tools.js';
 import { openPageViewer } from './page-viewer.js';
 import { $, fmtDateTime, fmtNum, fmtDuration, fmtYmd, html, setHtml, toast, todayYmd } from '../util.js';
 
@@ -49,6 +50,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
     findingsDraft = readFindings();
     const done = order.status === 'erledigt';
     const reportText = draft ?? order.final_report;
+    const checksFor = (code) => (order.checks || []).filter((c) => c.code === code);
 
     setHtml(panel, html`
       <div class="panel-head">
@@ -119,10 +121,17 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
         </section>` : ''}
         ${order.error_help?.length ? html`<section class="ai-box">
           <h3>🔧 Fehlercode-Hilfe</h3>
-          <p class="small muted">Aus den Herstellerdaten, allgemeinen Prüfabläufen und der Erfahrung der Werkstatt. Haken bleiben auf diesem Gerät gespeichert.</p>
-          <div class="stack">${order.error_help.map((c) => errorHelpCard(c, { act: 'data-panel', checks: loadChecks(order.id, c.code), disabled: done, report: { order_id: order.id } }))}</div>
-          ${done ? '' : html`<div class="row"><button class="btn btn-sm" data-panel="hilfe-bericht">Abgehakte Schritte in den Abschlussbericht übernehmen</button></div>`}
+          <p class="small muted">Aus den Herstellerdaten, allgemeinen Prüfabläufen und der Erfahrung der Werkstatt. Ergebnisse der Prüfschritte werden im Auftrag gespeichert.</p>
+          <div class="stack">${order.error_help.map((c) => errorHelpCard(c, { act: 'data-panel', checks: checksFor(c.code), orderId: order.id, disabled: done, report: { order_id: order.id } }))}</div>
         </section>` : ''}
+        ${order.symptom ? html`<section class="ai-box">
+          <h3>🔎 Hilfe nach Symptom</h3>
+          <p class="small muted">Vorschläge aus den Wörtern der Meldung – bitte prüfen, ob sie passen.</p>
+          ${order.error_help?.length ? html`<details><summary>Vorschläge anzeigen (${order.symptom.signals.length + order.symptom.components.length})</summary>${symptomBlock(order.symptom, { act: 'data-panel', checksFor, orderId: order.id, disabled: done })}</details>`
+            : symptomBlock(order.symptom, { act: 'data-panel', checksFor, orderId: order.id, disabled: done })}
+        </section>` : ''}
+        ${order.similar ? html`<section class="ai-box"><h3>🧾 Ähnliche Reparaturen</h3>${similarBlock(order.similar)}</section>` : ''}
+        ${!done && order.checks?.length ? html`<div class="row"><button class="btn btn-sm" data-panel="hilfe-bericht">Prüfergebnisse in den Abschlussbericht übernehmen</button></div>` : ''}
         ${config.ai_enabled && order.reports.length ? aiSection() : ''}
 
         <section>
@@ -174,7 +183,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
             ${order.findings?.length ? findingsView(order.findings) : ''}` : html`
             <label class="field"><span class="sr-only">Abschlussbericht</span>
               <textarea name="final_report" rows="5" maxlength="10000" placeholder="Was wurde gemacht? Ergebnis, Prüfungen, Hinweise …">${reportText}</textarea></label>
-            ${order.error_help?.length ? findingsForm(order.error_help, findingsDraft, order.materials) : ''}
+            ${findingsForm(order.error_help?.length ? order.error_help : [noCodeCard()], findingsDraft, order.materials)}
             <div class="row">
               <button class="btn" data-panel="save-report" title="Speichert nur den Text des Abschlussberichts. Status, Mechaniker und Termin werden oben sofort beim Ändern gespeichert.">Bericht zwischenspeichern</button>
               <button class="btn btn-primary" data-panel="complete">✅ Auftrag abschließen</button>
@@ -230,6 +239,8 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
     panel.removeEventListener('change', onChange);
     panel.removeEventListener('submit', onSubmit);
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('mm-checks', onChecks);
+    document.removeEventListener('mm-cause', onCause);
     backdrop.removeEventListener('click', onCloseClick);
     setHtml(panel, '');
   }
@@ -280,13 +291,9 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
     const a = el.dataset.panel;
     if (a === 'close') onClose?.();
     else if (a === 'ai') requestSuggestion();
-    else if (a === 'page') openPageViewer(Number(el.dataset.id));
+    else if (a === 'page') openPageViewer(Number(el.dataset.id), el.dataset.marks);
     else if (a === 'hilfe-bericht') {
-      const textValue = checkedStepsText(order.error_help, (code) => loadChecks(order.id, code));
-      if (!textValue) {
-        toast('Noch keine Prüfschritte abgehakt.', 'info');
-        return;
-      }
+      const textValue = checksText(order.checks || []);
       const ta = $('textarea[name=final_report]', panel);
       ta.value = ta.value.trim() ? `${ta.value.trim()}
 
@@ -328,21 +335,12 @@ ${textValue}` : textValue;
         if (await run(() => api(`/orders/${orderId}/complete`, { method: 'POST', body }).then(() => null), 'Auftrag abgeschlossen.')) {
           draft = null;
           findingsDraft = {};
-          for (const c of order.error_help || []) saveChecks(order.id, c.code, new Set());
         }
       }
     }
   }
 
   async function onChange(e) {
-    if (e.target.matches('[data-hilfe-check]')) {
-      const code = e.target.dataset.hilfeCheck;
-      const checks = loadChecks(orderId, code);
-      if (e.target.checked) checks.add(Number(e.target.value));
-      else checks.delete(Number(e.target.value));
-      saveChecks(orderId, code, checks);
-      return;
-    }
     if (e.target.matches('[data-panel=planned]')) {
       const v = e.target.value;
       await run(() => patch({ planned_date: v || null }), v ? 'Termin gespeichert.' : 'Termin entfernt.');
@@ -375,6 +373,29 @@ ${textValue}` : textValue;
     }
   }
 
+  /** Ergebnis eines Prüfschritts gespeichert → neu zeichnen. */
+  async function onChecks(e) {
+    if (Number(e.detail.orderId) !== Number(orderId) || !order) return;
+    order.checks = e.detail.checks;
+    // aufgeklappte Vorschläge bleiben offen
+    const open = [...panel.querySelectorAll('details')].map((d) => d.open);
+    render(await mechanics());
+    [...panel.querySelectorAll('details')].forEach((d, i) => { if (open[i] !== undefined) d.open = open[i]; });
+  }
+
+  /** „Das war die Ursache“ → in das Feld beim Abschluss übernehmen. */
+  function onCause(e) {
+    const { code, cause } = e.detail;
+    const fs = [...panel.querySelectorAll('.hilfe-fund')].find((f) => f.dataset.code === code) || panel.querySelector('.hilfe-fund');
+    if (!fs) return;
+    const input = fs.querySelector('[name=cause]');
+    input.value = cause.slice(0, 300);
+    findingsDraft = readFindings();
+    input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    input.focus();
+    toast('Als Ursache übernommen – bitte kurz ergänzen, was gefunden wurde.', 'ok');
+  }
+
   function onKey(e) {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose?.();
   }
@@ -383,6 +404,8 @@ ${textValue}` : textValue;
   panel.addEventListener('change', onChange);
   panel.addEventListener('submit', onSubmit);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('mm-checks', onChecks);
+  document.addEventListener('mm-cause', onCause);
   backdrop.addEventListener('click', onCloseClick);
 
   try {

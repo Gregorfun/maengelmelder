@@ -11,7 +11,7 @@ export const USER_REFS = [
   ['materials', 'created_by'], ['order_events', 'user_id'],
   ['legacy_repairs', 'created_by'], ['legacy_documents', 'created_by'],
   ['dispo_requests', 'created_by'], ['appointments', 'created_by'], ['appointments', 'decided_by'],
-  ['messages', 'user_id'], ['report_analyses', 'created_by'], ['repair_findings', 'created_by'],
+  ['messages', 'user_id'], ['report_analyses', 'created_by'], ['repair_findings', 'created_by'], ['order_checks', 'user_id'], ['part_links', 'user_id'], ['kb_confirmations', 'user_id'],
   ['inspections', 'created_by'], ['inspection_log', 'created_by'],
   ['inspection_imports', 'created_by'], ['inspection_imports', 'undone_by'], ['role_permissions', 'updated_by'],
   ['onboarding_jobs', 'created_by'], ['onboarding_docs', 'updated_by'],
@@ -34,6 +34,9 @@ export function mergeUsers(db, fromId, toId, { takePassword = false } = {}) {
   const moved = {};
   const now = new Date().toISOString();
   db.transaction(() => {
+    // dieselbe Stelle von beiden Konten bewertet: die Bewertung des Zielkontos bleibt
+    db.prepare(`DELETE FROM kb_confirmations WHERE user_id = ? AND EXISTS (SELECT 1 FROM kb_confirmations k WHERE k.user_id = ?
+      AND k.crane_model = kb_confirmations.crane_model AND k.document = kb_confirmations.document AND k.point = kb_confirmations.point)`).run(fromId, toId);
     for (const [t, c] of USER_REFS) {
       const n = db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(toId, fromId).changes;
       if (n) moved[`${t}.${c}`] = n;

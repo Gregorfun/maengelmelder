@@ -8,7 +8,8 @@ import {
 import { ORDER_STATUS, labelOf } from '../../public/js/constants.js';
 import { buildCase, suggestRepair } from '../ai.js';
 import { notify, orderRouteFor } from '../notify.js';
-import { cleanFindings, errorCardsForOrder, findingsForOrder, saveFindings } from '../repair-help.js';
+import { checksForOrder, decorate, saveCheck } from '../help-extras.js';
+import { cleanFindings, errorCardsForOrder, findingsForOrder, saveFindings, symptomForOrder } from '../repair-help.js';
 import { appLink } from '../telegram.js';
 import { durationLabel } from './dispo.js';
 
@@ -143,6 +144,10 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     // Reparaturhilfe zu den Fehlercodes in den Meldungen und beim Abschluss erfasste Erfahrung
     order.error_help = errorCardsForOrder(db, orderId);
     order.findings = findingsForOrder(db, orderId);
+    // Hilfe nach Symptom, ähnliche Reparaturen, Ergebnisse der geführten Fehlersuche
+    Object.assign(order, symptomForOrder(db, orderId));
+    order.checks = checksForOrder(db, orderId);
+    decorate(db, { cards: order.error_help, symptom: order.symptom }, { vehicleId: row.vehicle_id, userId: req.user.id });
     res.json({ order });
   });
 
@@ -214,6 +219,14 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
       });
     }
     res.json({ order: getOrder(db, orderId) });
+  });
+
+  // Ergebnis eines Prüfschritts (geführte Fehlersuche)
+  r.post('/:id/checks', (req, res) => {
+    const orderId = id(req.params.id, 'Auftrag');
+    loadOpen(orderId, req);
+    saveCheck(db, orderId, req.user.id, req.body ?? {}, nowIso());
+    res.json({ checks: checksForOrder(db, orderId) });
   });
 
   // KI-Reparaturvorschlag (nur Vorschlag, wird nicht gespeichert)

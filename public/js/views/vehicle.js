@@ -16,6 +16,7 @@ import { confirmDialog, formDialog } from '../dialog.js';
 import { openOrderPanel } from './order-panel.js';
 import { openPageViewer } from './page-viewer.js';
 import { errorHelpCard, grovePart, locationButton } from '../repair-help-view.js';
+import { similarBlock, symptomBlock } from '../repair-tools.js';
 import { handleInspectionClick, inspectionBadge, inspectionDialog, inspectionTable } from '../inspections-ui.js';
 
 const SOURCE_LABEL = { auftrag: 'aus Auftrag', hand: 'von Hand', meldung: 'aus Meldung' };
@@ -444,14 +445,17 @@ async function mountFile(root, route, ctx, vehicleId) {
           </div></div>`)}</div>
         <h2 class="section-title">Fehlercode suchen</h2>` : ''}
       <form class="toolbar" data-form="errors" role="search">
-        <input type="search" name="q" value="${state.errorQ}" placeholder="${data.known_ccs ? 'CCS-Code (z. B. 6415.2.30.52)' : 'Fehlercode (z. B. 1A486C) oder Stichwort'}" aria-label="Fehlercode suchen" autocapitalize="characters">
+        <input type="search" name="q" value="${state.errorQ}" placeholder="${data.known_ccs ? 'CCS-Code (z. B. 6415.2.30.52) oder Symptom' : 'Fehlercode (z. B. 1A486C) oder Symptom (z. B. Schiebeholm rechts fährt nicht aus)'}" aria-label="Fehlercode oder Symptom suchen">
         <button class="btn" type="submit">Suchen</button>
       </form>
       <p class="muted small">Herstellerdaten: ${data.models.join(', ')}.
         ${!state.errorQ ? (data.mentioned.length ? html`In offenen Meldungen erwähnte Codes: <strong>${data.mentioned.join(', ')}</strong>.` : 'In den offenen Meldungen wird kein Fehlercode erwähnt – bitte suchen.') : ''}</p>
       ${data.known_ccs ? html`<p class="muted small">Für Grove gibt es keine Fehlercodeliste des Herstellers. Codes werden aus Schaltplan und Einsatzberichten gedeutet.
         ${data.known_ccs.length ? html`Aus Einsatzberichten bekannt: ${data.known_ccs.map((k, i) => html`${i ? ', ' : ''}<button type="button" class="link-btn mono" data-action="ccs" data-code="${k.code}">${k.code}</button>`)}.` : ''}</p>` : ''}
-      ${data.errors.length ? html`<div class="stack">${data.errors.map((e) => errorHelpCard(e, { report: { vehicle_id: vehicleId } }))}</div>` : state.errorQ ? html`<div class="card empty"><p>Kein Eintrag gefunden.</p></div>` : ''}`);
+      ${data.symptom ? html`<h2 class="section-title">🔎 Hilfe nach Symptom</h2>${symptomBlock(data.symptom)}` : ''}
+      ${data.similar ? html`<h2 class="section-title">🧾 Ähnliche Reparaturen</h2><div class="card">${similarBlock(data.similar)}</div>` : ''}
+      ${data.errors.length && (data.symptom || data.similar) ? html`<h2 class="section-title">Fehlercodes mit diesen Wörtern</h2>` : ''}
+      ${data.errors.length ? html`<div class="stack">${data.errors.map((e) => errorHelpCard(e, { report: { vehicle_id: vehicleId } }))}</div>` : state.errorQ && !data.symptom && !data.similar ? html`<div class="card empty"><p>Kein Eintrag gefunden.</p></div>` : ''}`);
   }
 
   async function renderSchaltplan() {
@@ -626,7 +630,7 @@ async function mountFile(root, route, ctx, vehicleId) {
     } else if (a === 'open-order') {
       openedInApp = true;
       location.hash = `#/fahrzeug/${vehicleId}/${tab}/auftrag/${el.dataset.id}`;
-    } else if (a === 'page') openPageViewer(Number(el.dataset.id));
+    } else if (a === 'page') openPageViewer(Number(el.dataset.id), el.dataset.marks);
     else if (a === 'repair' || a === 'defect-list') toggleLegacy(a, Number(el.dataset.id)).catch(() => {});
     else if (/^(repair|sheet|doc)-(new|edit|del|upload)$/.test(a)) editAction(a, Number(el.dataset.id));
     else if (a === 'ccs') {

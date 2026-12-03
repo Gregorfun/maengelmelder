@@ -1,6 +1,7 @@
 // Reparaturhilfe zu Fehlercodes: Karte (Auftrag und Fahrzeugakte) und Erfassung beim Abschluss.
 import { api } from './api.js';
 import { formDialog } from './dialog.js';
+import { guidedSteps, partButton, pathButtons, voteLine } from './repair-tools.js';
 import { fmtYmd, html, toast } from './util.js';
 
 const ISSUES = [
@@ -41,22 +42,6 @@ const IMPACT = {
   keine: html`<span class="badge badge-green">Nur Fehlerspeicher</span>`,
 };
 
-/** Abgehakte Prüfschritte eines Auftrags (bleiben im Browser, bis der Auftrag erledigt ist). */
-export function loadChecks(orderId, code) {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(`mm-hilfe-${orderId}-${code}`) || '[]'));
-  } catch {
-    return new Set();
-  }
-}
-
-export function saveChecks(orderId, code, checks) {
-  try {
-    if (checks.size) localStorage.setItem(`mm-hilfe-${orderId}-${code}`, JSON.stringify([...checks]));
-    else localStorage.removeItem(`mm-hilfe-${orderId}-${code}`);
-  } catch { /* Speicher voll oder gesperrt – Haken gehen dann beim Neuladen verloren */ }
-}
-
 const FUSE_REASON = {
   ausgang: 'Sicherungsbelegung: dieser Ausgang',
   steuergeraet: 'Sicherungsbelegung: Versorgung des Steuergeräts',
@@ -79,18 +64,20 @@ function bmkLink(bmk, page, act) {
     : html`<strong class="mono">${bmk}</strong>`;
 }
 
-function schematicBlock(tr, act) {
+function schematicBlock(tr, act, model) {
   if (!tr) return '';
   return html`<div class="hilfe-schaltplan">
     <h4>📐 Aus dem Schaltplan${tr.sheet_key ? html` <span class="small muted">Blatt ${tr.sheet_key}${tr.field ? html`, Feld ${tr.field}` : ''}</span>` : ''}</h4>
     <dl class="kv small">
       ${tr.signal || tr.label ? html`<dt>Signal am Pin</dt><dd>${tr.signal ? html`<span class="mono">${tr.signal}</span>` : ''}${tr.signal && tr.label ? ' – ' : ''}${niceLabel(tr.label)}</dd>` : ''}
       ${tr.parts.length ? html`<dt>${tr.parts.length > 1 ? 'Bauteile an der Leitung' : 'Bauteil an der Leitung'}</dt><dd><ul class="plain">${tr.parts.map((p) => html`<li>${bmkLink(p.bmk, p.bmk_page, act)}
-        ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}${p.via === 'leitung' ? html` <span class="muted">(am Leitungsende, vermutlich)</span>` : ''}</li>`)}</ul></dd>` : ''}
+        ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}${p.via === 'leitung' ? html` <span class="muted">(am Leitungsende, vermutlich)</span>` : ''}${partButton(p)}</li>`)}</ul></dd>` : ''}
       ${tr.plugs.length ? html`<dt>Zwischenstecker</dt><dd>${tr.plugs.map((p, i) => html`${i ? ', ' : ''}<span class="mono">${p.plug}</span> Pin ${p.pin}${p.sheet_key && p.sheet_key !== tr.sheet_key ? html` <span class="muted">(Blatt ${p.sheet_key})</span>` : ''}`)}</dd>` : ''}
       ${tr.cables.length ? html`<dt>Kabel</dt><dd class="mono">${tr.cables.join(', ')}</dd>` : ''}
       ${tr.refs.length ? html`<dt>Weiter auf</dt><dd>${tr.refs.map((r, i) => html`${i ? ', ' : ''}Blatt ${r.split('.')[0]}, Feld ${r.split('.')[1]}`)}</dd>` : ''}
     </dl>
+    ${tr.pages?.length ? html`<div class="rc-actions">${pathButtons(tr, act)}</div>` : ''}
+    ${tr.bus ? '' : voteLine(tr.votes, { model, document: tr.document, point: tr.point })}
     ${tr.bus ? html`<p class="small muted">Busleitung (LSB/CAN) – sie führt zu mehreren Teilnehmern; das betroffene Bauteil steht oben beim LSB-Teilnehmer.</p>` : ''}
   </div>`;
 }
@@ -104,7 +91,7 @@ export function locationButton(l, act) {
 
 /** Bauteil aus dem Grove-Schaltplan: Kennzeichen, Bezeichnung, Anschluss, Knopf zum Blatt. */
 export function grovePart(p, act) {
-  return html`<li>${bmkLink(p.bmk, p.bmk_page, act)} ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}
+  return html`<li>${bmkLink(p.bmk, p.bmk_page, act)} ${p.name || p.kind || ''}${p.area ? html` <span class="muted">· ${p.area}</span>` : ''}${partButton(p)}
     ${p.pins?.length ? html`<div class="small muted">${p.pins.map((x, i) => html`${i ? ', ' : ''}${pinText(x)}`)}</div>` : ''}
     ${p.page ? html`<button type="button" class="btn btn-sm" ${act}="page" data-id="${p.page.page_id}">📐 Schaltplan${p.page.sheet_key ? ` Blatt ${p.page.sheet_key}` : ''}</button>` : ''}
     ${locationButton(p.location, act)}</li>`;
@@ -148,9 +135,9 @@ function classLabel(h) {
 /**
  * Karte zu einem Fehlercode.
  * act: Attribut für Knöpfe („data-action“ in der Fahrzeugakte, „data-panel“ im Auftrag).
- * checks: Set der abgehakten Schritte (nur im Auftrag; ohne → Liste ohne Haken).
+ * checks: Ergebnisse der Prüfschritte (nur im Auftrag; ohne → Liste), orderId: Auftrag.
  */
-export function errorHelpCard(e, { act = 'data-action', checks = null, disabled = false, report = {} } = {}) {
+export function errorHelpCard(e, { act = 'data-action', checks = null, orderId = null, disabled = false, report = {} } = {}) {
   const h = e.help;
   const mp = e.measuring_point;
   const lsb = e.lsb;
@@ -179,13 +166,13 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
     ${lsb ? html`<div class="hilfe-bauteil">
       <h4>🎯 Betroffener LSB-Teilnehmer: ${lsb.label}</h4>
       ${lsb.components.length ? html`<ul class="plain">${lsb.components.map((c) => html`<li>${bmkLink(c.bmk, c.bmk_page, act)} ${c.name}
-        <span class="small muted">${[c.area, c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon === 'oberwagen' ? 'Oberwagen' : '', c.optional ? 'Sonderausstattung' : ''].filter(Boolean).join(' · ')}</span></li>`)}</ul>`
+        <span class="small muted">${[c.area, c.wagon === 'unterwagen' ? 'Unterwagen' : c.wagon === 'oberwagen' ? 'Oberwagen' : '', c.optional ? 'Sonderausstattung' : ''].filter(Boolean).join(' · ')}</span>${partButton(c)}</li>`)}</ul>`
         : html`<p class="small">In der BMK-Liste von ${e.model} steht unter ${lsb.label} kein Bauteil (oft Sonderausstattung oder ein anderer Ausbaustand).</p>`}
       ${mp ? html`<p class="small muted">Stecker ${mp.component}.${mp.connector}${mp.pin ? html`:${mp.pin}` : ''} ist nur der Busanschluss am meldenden Steuergerät – das Schadteil ist der Teilnehmer oben oder die Busleitung dorthin.</p>` : ''}
       ${lsb.components.some((c) => c.page) ? html`<div class="rc-actions">${lsb.components.filter((c) => c.page).map((c) => btn('page', c.page.page_id, `📐 ${c.bmk} im Schaltplan${c.page.sheet_key ? ` (Blatt ${c.page.sheet_key})` : ''}`))}</div>` : ''}
     </div>` : ''}
     ${ccsBlock(e.ccs, act)}
-    ${schematicBlock(e.trace, act)}
+    ${schematicBlock(e.trace, act, e.model)}
     ${e.shared?.length ? html`<div class="hilfe-gemeinsam small">${e.shared.map((x) => html`<p>🔗 <strong>${x.label}</strong> betrifft auch ${x.codes.join(', ')} – gemeinsame Ursache möglich, dort zuerst prüfen.</p>`)}</div>` : ''}
 
     ${exp?.causes?.length ? html`<div class="hilfe-erfahrung">
@@ -195,17 +182,14 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
     </div>` : ''}
 
     ${h.checklist.length ? html`<h4>Prüfschritte</h4>
-      <ol class="hilfe-schritte">${h.checklist.map((c, i) => html`<li class="${c.source === 'hersteller' || c.source === 'schaltplan' ? 'hersteller' : ''}">
-        ${checks ? html`<label><input type="checkbox" data-hilfe-check="${e.code}" value="${i}" ${checks.has(i) ? html`checked` : ''} ${disabled ? html`disabled` : ''}>
-          <span>${c.text}</span></label>` : c.text}
-        ${c.source === 'hersteller' ? html` <span class="tag">Hersteller</span>` : c.source === 'schaltplan' ? html` <span class="tag">Schaltplan</span>` : ''}</li>`)}</ol>
+      ${guidedSteps(e.code, h.checklist, { rows: checks, orderId, disabled })}
       <p class="small muted">⚠ ${h.safety}</p>`
     : html`<p class="small muted">Zu diesem Code gibt es keine Prüfschritte.</p>`}
 
     ${e.components?.length ? html`<div class="chips-static">${e.components.map((c) => html`<span class="chip-static" title="${c.area || ''}">${bmkLink(c.bmk, c.bmk_page, act)} ${c.name}</span>`)}</div>` : ''}
     ${e.diagram_page_id || e.manual_pages?.length || e.error_list_page ? html`<div class="rc-actions">
       ${e.error_list_page ? btn('page', e.error_list_page.page_id, `📄 ${e.error_list_page.original === false ? e.error_list_page.title : 'Originalliste'} S. ${e.error_list_page.page_no}`) : ''}
-      ${e.diagram_page_id ? btn('page', e.diagram_page_id, `📐 Schaltplan${mp?.sheet_key || e.trace?.sheet_key || e.diagram_sheet ? ` Blatt ${mp?.sheet_key || e.trace?.sheet_key || e.diagram_sheet}` : ''}${e.diagram_by_word ? ' (Stichwort)' : ''}`) : ''}
+      ${e.diagram_page_id && !e.trace?.pages?.some((p) => p.page_id === e.diagram_page_id) ? btn('page', e.diagram_page_id, `📐 Schaltplan${mp?.sheet_key || e.trace?.sheet_key || e.diagram_sheet ? ` Blatt ${mp?.sheet_key || e.trace?.sheet_key || e.diagram_sheet}` : ''}${e.diagram_by_word ? ' (Stichwort)' : ''}`) : ''}
       ${(e.manual_pages || []).map((p) => btn('page', p.id, `📖 ${p.title} S. ${p.page_no}`))}
     </div>` : ''}
 
@@ -221,14 +205,19 @@ export function errorHelpCard(e, { act = 'data-action', checks = null, disabled 
  * Felder beim Abschluss: je Code Ursache, getauschtes Teil, ob der Fehler danach weg war.
  * values: { [code]: { cause, part, resolved } } – bleibt beim Neuzeichnen erhalten.
  */
+export const NO_CODE = 'OHNE CODE';
+
+/** Auftrag ohne Fehlercode: eine Zeile für die Ursache des gemeldeten Mangels. */
+export const noCodeCard = () => ({ code: NO_CODE, help: { title: 'Gemeldeter Mangel', checklist: [] }, experience: null });
+
 export function findingsForm(cards, values, materials = []) {
   const parts = [...new Set(materials.map((m) => m.name))];
   return html`<div class="hilfe-abschluss">
-    <p class="small muted">Was war die Ursache? Die Angaben erscheinen beim nächsten Auftrag mit diesem Code als Erfahrung der Werkstatt (freiwillig).</p>
+    <p class="small muted">Was war die Ursache? Die Angaben erscheinen beim nächsten ähnlichen Auftrag als Erfahrung der Werkstatt (freiwillig).</p>
     ${cards.map((c) => {
       const v = values[c.code] || {};
       return html`<fieldset class="hilfe-fund" data-code="${c.code}">
-        <legend><span class="mono">${c.code}</span> <span class="small muted">${c.help.title}</span></legend>
+        <legend>${c.code === NO_CODE ? c.help.title : html`<span class="mono">${c.code}</span> <span class="small muted">${c.help.title}</span>`}</legend>
         <label class="field"><span>Ursache war</span>
           <input name="cause" maxlength="300" list="hilfe-ursachen-${c.code}" value="${v.cause || ''}" placeholder="z. B. Stecker korrodiert"></label>
         <datalist id="hilfe-ursachen-${c.code}">
@@ -250,17 +239,6 @@ export function findingsForm(cards, values, materials = []) {
 /** Erfasste Angaben eines erledigten Auftrags. */
 export function findingsView(findings) {
   const res = { ja: 'Fehler danach weg', nein: 'Fehler blieb', unbekannt: 'Ergebnis unbekannt' };
-  return html`<ul class="plain hilfe-abschluss">${findings.map((f) => html`<li><strong class="mono">${f.code}</strong>
+  return html`<ul class="plain hilfe-abschluss">${findings.map((f) => html`<li>${f.code === NO_CODE ? '' : html`<strong class="mono">${f.code}</strong>`}
     ${f.cause ? html` – Ursache: ${f.cause}` : ''}${f.part ? html` · Teil: ${f.part}` : ''} · <span class="muted">${res[f.resolved]}</span></li>`)}</ul>`;
-}
-
-/** Abgehakte Schritte als Text für den Abschlussbericht. */
-export function checkedStepsText(cards, checksFor) {
-  const lines = [];
-  for (const c of cards) {
-    const checks = checksFor(c.code);
-    const done = c.help.checklist.filter((_, i) => checks.has(i)).map((x) => `- ${x.text}`);
-    if (done.length) lines.push(`Fehlercode ${c.code} – geprüft:`, ...done);
-  }
-  return lines.join('\n');
 }
