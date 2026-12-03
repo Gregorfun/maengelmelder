@@ -667,17 +667,6 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
       lsbBus: lsb?.bus_no ?? null,
     };
     fuses = fusesFor(db, e.crane_model, fuseCtx, plan);
-    // Im Plan des Fahrzeugs fehlt die Tabelle des Oberwagens (#1003): Belegung aus dem Modell-Plan, wenn es die Sicherung gibt
-    if (plan !== 'schaltplan') {
-      const listed = new Set(db.prepare('SELECT fuse FROM kb_fuse_assignments WHERE crane_model = ? AND document = ?').pluck().all(e.crane_model, plan)
-        .map((f) => f.match(/F\d+$/)?.[0] ?? f));
-      const drawn = db.prepare('SELECT 1 FROM kb_schematic_tags WHERE crane_model = ? AND document = ? AND (tag = ? OR tag LIKE ?) LIMIT 1');
-      if (!fuses.length && ![...listed].some((f) => /^F4\d\d$/.test(f))) {
-        fuses = fusesFor(db, e.crane_model, fuseCtx)
-          .filter((f) => /^F4\d\d$/.test(f.bmk) && drawn.get(e.crane_model, plan, f.bmk, `${f.bmk}.%`))
-          .map((f) => ({ ...f, consumer: `${f.consumer} (aus dem Plan eines anderen Krans dieses Modells – am Kran prüfen)` }));
-      }
-    }
     // direkt in der Leitung gezeichnete Sicherung, wenn die Sicherungsbelegung nichts liefert
     for (const f of fuses.length ? [] : (trace?.fuses || []).filter((x) => x.via === 'leitung')) {
       if (!fuses.some((x) => x.bmk === f.bmk)) fuses.push({ bmk: f.bmk, rating: f.rating, colour: null, consumer: null, reason: f.via === 'leitung' ? 'leitung' : 'blatt', sheet_key: f.sheet_key ?? null });

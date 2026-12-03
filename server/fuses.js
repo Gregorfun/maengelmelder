@@ -84,13 +84,30 @@ const STOP = new Set(['versorgung', 'ausgaenge', 'eingaenge', 'steuerung', 'kurz
   'teilnehmer', 'fehlerhaft', 'verbraucher', 'versorgungsspannung', 'zulaessigem', 'ausserhalb', 'messsystem', 'signalleitungen']);
 const COMM_RE = /meldet sich (zeitweise )?nicht|keine Kommunikation|Daten(ue|ü)bertragung|Timeout|Bootphase/i;
 
+const UPPER_RE = /^F4\d\d$/; // Sicherungen des Oberwagens
+
+/**
+ * Sicherungsbelegung eines Plans. Fehlt im Plan eines Fahrzeugs die Tabelle des Oberwagens (#1003), wird sie um die
+ * Zeilen des Modell-Plans ergänzt – nur Sicherungen, die in diesem Plan gezeichnet sind, und mit Hinweis.
+ */
+function fuseRows(db, model, document) {
+  const read = db.prepare('SELECT fuse, rating, colour, consumer FROM kb_fuse_assignments WHERE crane_model = ? AND document = ?');
+  const rows = read.all(model, document);
+  const upper = (r) => UPPER_RE.test(r.fuse.match(/F\d+$/)?.[0] ?? r.fuse);
+  if (document === 'schaltplan' || rows.some(upper)) return rows;
+  const drawn = new Set(db.prepare("SELECT DISTINCT tag FROM kb_schematic_tags WHERE crane_model = ? AND document = ? AND tag GLOB 'F4*'")
+    .pluck().all(model, document).map((t) => t.split('.')[0]));
+  return [...rows, ...read.all(model, 'schaltplan').filter((r) => upper(r) && drawn.has(r.fuse))
+    .map((r) => ({ ...r, other: true }))];
+}
+
 /**
  * Passende Sicherungen zu einem Fehler.
  * ctx: { shortText, label (Signaltext am Pin), parts: [Namen], supply: bool (Versorgungsfehler), lsbBus: Nummer }
  * Ergebnis: [{ bmk, rating, colour, consumer, reason }] – höchstens zwei, beste zuerst.
  */
 export function fusesFor(db, model, ctx, document = 'schaltplan') {
-  const rows = db.prepare('SELECT fuse, rating, colour, consumer FROM kb_fuse_assignments WHERE crane_model = ? AND document = ?').all(model, document);
+  const rows = fuseRows(db, model, document);
   if (!rows.length) return [];
   const dev = deviceOf(ctx.shortText);
   const out = outputOf(ctx.shortText);
@@ -128,7 +145,7 @@ export function fusesFor(db, model, ctx, document = 'schaltplan') {
         reason = 'verbraucher';
       }
     }
-    if (score) scored.push({ bmk: r.fuse.match(/F\d+$/)?.[0] ?? r.fuse, rating: r.rating?.replace(/A$/, ' A') ?? null, colour: r.colour, consumer: r.consumer, reason, score });
+    if (score) scored.push({ bmk: r.fuse.match(/F\d+$/)?.[0] ?? r.fuse, rating: r.rating?.replace(/A$/, ' A') ?? null, colour: r.colour, consumer: r.other ? `${r.consumer} (aus dem Plan eines anderen Krans dieses Modells – am Kran prüfen)` : r.consumer, reason, score });
   }
   scored.sort((a, b) => b.score - a.score);
   const best = [];
