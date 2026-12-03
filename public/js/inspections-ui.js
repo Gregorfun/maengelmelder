@@ -46,8 +46,8 @@ export function inspectionTable(list, { showVehicle = true, canEdit = false, can
       <td><div class="row nowrap">
         ${canEdit && (i.status !== 'ok' || canFinishEarly) ? html`<button class="btn btn-sm ${i.status === 'ok' ? '' : 'btn-primary'}" data-insp="done" data-id="${i.id}"
           ${i.status === 'ok' ? html`title="Noch nicht fällig – vorzeitig erledigen"` : ''}>✔ Erledigt …</button>` : ''}
-        ${i.status === 'ueberfaellig' ? html`<a class="btn btn-sm" href="/druck/pruefauftrag/${i.vehicle.id}" target="_blank" rel="noopener"
-          title="Auftrag für den Fahrer drucken: Fahrzeug zur Prüfstelle bringen">🖨️ Fahrauftrag</a>` : ''}
+        ${i.status === 'ueberfaellig' ? html`<a class="btn btn-sm" href="/api/inspections/vehicle/${i.vehicle.id}/fahrauftrag.pdf" target="_blank" rel="noopener"
+          title="Auftrag für den Fahrer als PDF öffnen: Fahrzeug zur Prüfstelle bringen">📄 Fahrauftrag</a>` : ''}
         ${canEdit ? html`<button class="btn btn-sm" data-insp="edit" data-id="${i.id}">Bearbeiten</button>` : ''}
         ${i.log_count ? html`<button class="btn btn-sm" data-insp="log" data-id="${i.id}">Nachweise (${i.log_count})</button>` : ''}
         ${canEdit ? html`<button class="btn btn-sm btn-ghost" data-insp="del" data-id="${i.id}" aria-label="Löschen">🗑</button>` : ''}

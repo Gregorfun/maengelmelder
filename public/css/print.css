@@ -42,34 +42,6 @@ tfoot td { font-weight: 700; }
 .sign div { border-top: 1px solid #111; padding-top: 3px; font-size: 9pt; }
 .muted { color: #666; }
 
-/* ---------- Fahrauftrag Prüfung */
-.pa-vehicle { display: flex; gap: 6mm; align-items: center; border: 2px solid #111; border-radius: 3mm; padding: 3mm 5mm; margin: 3mm 0; }
-.pa-nr { font-size: 30pt; font-weight: 800; line-height: 1; }
-.pa-name { font-size: 14pt; font-weight: 700; }
-.pa-kv { gap: 4mm 8px; margin: 3mm 0; align-items: end; }
-.blank { display: inline-block; border-bottom: 1px solid #111; height: 1.1em; vertical-align: bottom; width: 100%; }
-.pa-kv.pa-2col { grid-template-columns: 31mm 1fr 31mm 1fr; }
-.pa-check.pa-2col { display: flex; flex-wrap: wrap; gap: 1mm 10mm; }
-.pa-check.pa-2col li { margin: 0; }
-.pa-doc h2 { margin: 9px 0 5px; }
-.nowrap { white-space: nowrap; }
-.pa-warn { border: 2px solid #c4231c; background: #fdecea; padding: 2mm 4mm; font-weight: 700; margin: 3mm 0; }
-.pa-list, .pa-check { list-style: none; padding: 0; margin: 0; }
-.pa-item { display: flex; gap: 4mm; border: 1px solid #999; border-left: 5px solid #d97a00; padding: 2mm 4mm; margin-bottom: 2mm; break-inside: avoid; }
-.pa-item.must { border-left-color: #c4231c; }
-.pa-title { font-size: 12.5pt; font-weight: 700; }
-.pa-tag { font-size: 8.5pt; font-weight: 800; color: #fff; background: #c4231c; padding: 0 1.5mm; border-radius: 1mm; vertical-align: middle; }
-.pa-tag.soon { background: #d97a00; }
-.pa-due { font-weight: 600; margin-top: 1mm; }
-.pa-box { display: inline-block; flex: none; width: 5mm; height: 5mm; border: 1.5px solid #111; vertical-align: -1mm; margin-right: 1mm; }
-.pa-check li { margin: 1mm 0; }
-.pa-result { display: flex; flex-wrap: wrap; gap: 4mm 10mm; margin: 2mm 0 3mm; }
-.pa-back { margin-top: 3mm; }
-.pa-sign { margin-top: 8mm; }
-.pa-notes { min-height: 14mm; }
-.small { font-size: 9pt; }
-.toolbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 10pt; }
-
 /* ---------- QR-Aufkleber: 3 × 5 auf A4 */
 .sheet {
   width: 210mm; margin: 0 auto; background: #fff; padding: 10mm 10.5mm;
@@ -91,7 +63,6 @@ tfoot td { font-weight: 700; }
   body { background: #fff; padding: 0; }
   .no-print { display: none !important; }
   #doc { box-shadow: none; max-width: none; padding: 12mm 14mm; }
-  #doc.pa-doc { padding: 10mm 14mm 8mm; font-size: 10.5pt; }
   .sheet { box-shadow: none; }
   .label { border-color: #ddd; }
   .label:nth-child(15n) { break-after: page; }

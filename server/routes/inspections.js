@@ -10,6 +10,7 @@ import { berlinDate, nowIso } from '../services.js';
 import { applyImport, buildItems, detectLayout, listImports, templateCsv, undoImport, vehicleIndex } from '../inspection-import.js';
 import { readTable } from '../xlsx.js';
 import { inspectionWorkbook } from '../inspection-export.js';
+import { buildInspectionOrderPdf } from '../inspection-order-pdf.js';
 import { decodeName } from '../uploads.js';
 
 const KIND_KEYS = keysOf(INSPECTION_KINDS);
@@ -127,10 +128,25 @@ export default function inspectionRoutes({ db }) {
 
   r.get('/vehicle/:vid', requireReader, (req, res) => {
     const vid = id(req.params.vid, 'Fahrzeug');
-    const vehicle = db.prepare('SELECT id, number, name, type, plate, vin, location FROM vehicles WHERE id = ?').get(vid);
+    const vehicle = db.prepare('SELECT id, number, name, type FROM vehicles WHERE id = ?').get(vid);
     if (!vehicle) throw notFound('Fahrzeug');
     res.json({ vehicle, inspections: listInspections(db, { vehicleId: vid }), today: berlinDate(), can_edit: can(req.user, 'pruef_bearbeiten'),
       can_finish_early: can(req.user, 'pruef_vorzeitig') });
+  });
+
+  /** Fahrauftrag für den Fahrer als PDF: fällige Prüfungen eines Fahrzeugs, zum Drucken aus dem PDF-Betrachter. */
+  r.get('/vehicle/:vid/fahrauftrag.pdf', requireReader, async (req, res) => {
+    const vid = id(req.params.vid, 'Fahrzeug');
+    const vehicle = db.prepare('SELECT id, number, name, type, plate, vin, location FROM vehicles WHERE id = ?').get(vid);
+    if (!vehicle) throw notFound('Fahrzeug');
+    const inspections = listInspections(db, { vehicleId: vid });
+    if (!inspections.some((i) => i.status === 'ueberfaellig' || i.status === 'bald')) {
+      throw new HttpError(400, `Für ${vehicle.number} ${vehicle.name} ist im Moment keine Prüfung fällig.`);
+    }
+    const bytes = await buildInspectionOrderPdf({ vehicle, inspections });
+    const fileName = `Fahrauftrag-${String(vehicle.number).replace(/[^\w.-]+/g, '_')}.pdf`;
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+    res.type('application/pdf').send(Buffer.from(bytes));
   });
 
   r.get('/:id/log', requireReader, (req, res) => {

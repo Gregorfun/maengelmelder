@@ -154,13 +154,13 @@ describe('Excel-Liste und Fahrauftrag', () => {
   test('Excel-Liste: Fahrer hat keinen Zugriff', async () => {
     assert.equal((await download('f1', '/api/inspections/export.xlsx')).status, 403);
   });
-  test('Fahrauftrag: Druckseite und Fahrzeugdaten mit Kennzeichen', async () => {
-    const page = await fetch(`${base}/druck/pruefauftrag/${lkw}`);
-    assert.equal(page.status, 200);
-    assert.match(await page.text(), /druck-pruefauftrag\.js/);
-    const r = await req('d1', 'GET', `/api/inspections/vehicle/${lkw}`);
-    assert.equal(r.data.vehicle.plate, 'SO-FB 240');
-    assert.ok(r.data.inspections.some((i) => i.status === 'ueberfaellig'));
+  test('Fahrauftrag als PDF: nur bei fälligen Prüfungen, nicht für Fahrer', async () => {
+    const r = await download('d1', `/api/inspections/vehicle/${lkw}/fahrauftrag.pdf`);
+    assert.equal(r.status, 200);
+    assert.match(r.type, /application\/pdf/);
+    assert.match(r.disp, /inline; filename="Fahrauftrag-240\.pdf"/);
+    assert.equal(r.buf.subarray(0, 5).toString(), '%PDF-');
+    assert.equal((await download('f1', `/api/inspections/vehicle/${lkw}/fahrauftrag.pdf`)).status, 403);
   });
 });
 
