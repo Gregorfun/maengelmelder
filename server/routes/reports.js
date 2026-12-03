@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { can, requirePerm } from '../auth.js';
-import { HttpError, id, notFound, number, oneOf, text } from '../http.js';
+import { HttpError, id, notFound, number, oneOf, text, durationFields } from '../http.js';
+import { durationLabel } from './dispo.js';
 import {
   addOrderEvent, confirmedDispoDate, createReport, formatReportNumber, getMechanic, getOrder, getReport, inboxReports, listOrders,
   listReports, nextOrderNumber, nowIso, touchOrder,
@@ -243,6 +244,7 @@ export default function reportRoutes({ db, config, logger, aiClient }) {
     const rep = loadNew(id(req.params.id, 'Meldung'));
     const b = req.body ?? {};
     const mechanicId = b.mechanic_id ? getMechanic(db, number(b.mechanic_id, 'Mechaniker', { integer: true })).id : null;
+    const duration = durationFields(b);
     const orderId = db.transaction(() => {
       const now = nowIso();
       const info = db.prepare(`
@@ -251,6 +253,11 @@ export default function reportRoutes({ db, config, logger, aiClient }) {
       const newId = info.lastInsertRowid;
       markDecided(rep.id, `status = 'auftrag', order_id = ?, decided_by = ?`, [newId, req.user.id]);
       addOrderEvent(db, newId, req.user.id, `Auftrag aus Meldung ${formatReportNumber(rep.number)} angelegt`);
+      if (duration.duration_days != null || duration.duration_hours != null) {
+        db.prepare('UPDATE orders SET duration_days = ?, duration_hours = ? WHERE id = ?')
+          .run(duration.duration_days ?? null, duration.duration_hours ?? null, newId);
+        addOrderEvent(db, newId, req.user.id, `Geschätzte Dauer: ${durationLabel(duration.duration_days ?? null, duration.duration_hours ?? null)}`);
+      }
       const planned = confirmedDispoDate(db, rep.id);
       if (planned) {
         db.prepare('UPDATE orders SET planned_date = ? WHERE id = ?').run(planned, newId);

@@ -62,6 +62,13 @@ export function todayYmd() {
 export function fmtNum(n) {
   return n === null || n === undefined ? '' : numFmt.format(n);
 }
+/** Geschätzte Dauer als Text, z. B. „2 Tage + 3 Std.“ (leer, wenn nichts angegeben). */
+export function fmtDuration(days, hours) {
+  const parts = [];
+  if (days) parts.push(`${fmtNum(days)} ${days === 1 ? 'Tag' : 'Tage'}`);
+  if (hours) parts.push(`${fmtNum(hours)} Std.`);
+  return parts.join(' + ');
+}
 export function fmtAgo(iso) {
   if (!iso) return '';
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);

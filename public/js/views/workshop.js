@@ -6,7 +6,7 @@ import {
 } from '../components.js';
 import { confirmDialog, formDialog, promptDialog } from '../dialog.js';
 import {
-  $, $$, debounce, fmtAgo, fmtDateTime, fmtNum, fmtTime, fmtYmd, html, setHtml, store, toast,
+  $, $$, debounce, fmtAgo, fmtDateTime, fmtNum, fmtTime, fmtDuration, fmtYmd, html, setHtml, store, toast,
 } from '../util.js';
 import { openOrderPanel } from './order-panel.js';
 import { renderTraining } from './training.js';
@@ -252,10 +252,20 @@ export async function mount(root, route, ctx) {
             <option value="">– bitte wählen –</option>
             ${mechanics.map((m) => html`<option value="${m.id}">${m.display_name}${m.role === 'mechaniker' ? '' : ' (Werkstatt)'}</option>`)}
           </select></label>
-        <p class="small muted">Der Mechaniker bekommt eine Nachricht in den Posteingang (und per Telegram, falls verknüpft).</p>`,
+        <div class="grid-2">
+          <label class="field"><span>Geschätzte Reparaturdauer in Tagen</span><input name="duration_days" inputmode="decimal" maxlength="6" placeholder="z. B. 1 oder 0,5"></label>
+          <label class="field"><span>bei Bedarf Stunden</span><input name="duration_hours" inputmode="decimal" maxlength="6" placeholder="z. B. 3"></label>
+        </div>
+        <p class="small muted">Die Dauer ist freiwillig und lässt sich später im Auftrag ändern. Der Mechaniker bekommt eine Nachricht in den Posteingang (und per Telegram, falls verknüpft).</p>`,
       onSubmit: async (fd) => {
         if (!fd.get('mechanic_id')) throw new Error('Bitte einen Mechaniker wählen.');
-        return (await api(`/reports/${reportId}/order`, { method: 'POST', body: { mechanic_id: Number(fd.get('mechanic_id')) } })).order;
+        const dec = (name) => {
+          const s = String(fd.get(name) || '').trim().replace(',', '.');
+          if (s && !(Number(s) > 0)) throw new Error('Bitte die Dauer als Zahl angeben, z. B. 1 oder 0,5.');
+          return s ? Number(s) : null;
+        };
+        const body = { mechanic_id: Number(fd.get('mechanic_id')), duration_days: dec('duration_days'), duration_hours: dec('duration_hours') };
+        return (await api(`/reports/${reportId}/order`, { method: 'POST', body })).order;
       },
     });
     if (!order) return;
@@ -270,11 +280,16 @@ export async function mount(root, route, ctx) {
       <div class="oc-veh">${o.vehicle.number} · ${o.vehicle.name}</div>
       ${o.areas.length ? html`<div class="oc-meta">${areaChips(o.areas)}</div>` : ''}
       <div class="oc-meta">👤 ${o.mechanic?.name || 'nicht zugewiesen'} · ${o.report_count} Meldung(en)${o.total_hours ? html` · ${fmtNum(o.total_hours)} h` : ''}</div>
-      <div class="oc-meta">${o.status === 'erledigt' ? html`erledigt ${fmtAgo(o.completed_at)}` : html`angelegt ${fmtAgo(o.created_at)}${o.planned_date ? html` · 📅 ${fmtYmd(o.planned_date)}` : ''}`}</div>
+      <div class="oc-meta">${o.status === 'erledigt' ? html`erledigt ${fmtAgo(o.completed_at)}` : html`angelegt ${fmtAgo(o.created_at)}${o.planned_date ? html` · 📅 ${fmtYmd(o.planned_date)}` : ''}${fmtDuration(o.duration_days, o.duration_hours) ? html` · ⏱ ${fmtDuration(o.duration_days, o.duration_hours)}` : ''}`}</div>
     </button>`;
   }
 
-  function renderBoard({ columns, done_days: days }) {
+  function renderBoard({ columns, done_days: days, can_dispo: canDispo }) {
+    // Offene Aufträge: Mängelbericht direkt aus dem Board an die Dispo übergeben
+    const card = (o) => (canDispo && o.status !== 'erledigt'
+      ? html`<div class="order-wrap">${orderCard(o)}<a class="btn btn-sm" href="#/dispo/neu/${o.vehicle.id}"
+          title="Mängelbericht mit allen offenen Meldungen von ${o.vehicle.number} an die Dispo übergeben">📝 An Dispo</a></div>`
+      : orderCard(o));
     // „Geplant“ ist kein eigener Status: offene Aufträge mit voraussichtlichem Reparaturtermin, nach Termin sortiert.
     const cols = [
       { key: 'offen', label: 'Offen', list: columns.offen.filter((o) => !o.planned_date) },
@@ -285,7 +300,7 @@ export async function mount(root, route, ctx) {
       <div class="board-col">
         <h2>${s.label}${s.key === 'erledigt' ? html` <span class="muted small">(${days} Tage)</span>` : ''} <span class="badge">${s.list.length}</span></h2>
         <div class="cards">
-          ${s.list.length ? s.list.map(orderCard) : html`<p class="muted small">–</p>`}
+          ${s.list.length ? s.list.map(card) : html`<p class="muted small">–</p>`}
           ${s.key === 'erledigt' ? html`<a class="btn btn-sm" href="#/werkstatt/archiv">Ältere im Archiv suchen</a>` : ''}
         </div>
       </div>`)}</div>`);

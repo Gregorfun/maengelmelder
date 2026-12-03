@@ -9,7 +9,7 @@ import {
   checkedStepsText, errorHelpCard, findingsForm, findingsView, loadChecks, saveChecks,
 } from '../repair-help-view.js';
 import { openPageViewer } from './page-viewer.js';
-import { $, fmtDateTime, fmtNum, fmtYmd, html, setHtml, toast, todayYmd } from '../util.js';
+import { $, fmtDateTime, fmtNum, fmtDuration, fmtYmd, html, setHtml, toast, todayYmd } from '../util.js';
 
 let mechanicsCache = null;
 async function mechanics() {
@@ -54,6 +54,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
       <div class="panel-head">
         <h2>${order.number} ${orderStatusBadge(order.status)}</h2>
         <a class="btn btn-sm" href="#/fahrzeug/${order.vehicle.id}/uebersicht" data-panel="file" title="Fahrzeugakte: Historie, Schaltplan, Fehlercodes, Handbücher">📁 Fahrzeugakte</a>
+        ${order.can_dispo && !done ? html`<a class="btn btn-sm" href="#/dispo/neu/${order.vehicle.id}" title="Mängelbericht mit allen offenen Meldungen des Fahrzeugs an die Dispo übergeben">📝 An Dispo</a>` : ''}
         <a class="btn btn-sm" href="/druck/auftrag/${order.id}" target="_blank" rel="noopener">🖨️ Drucken</a>
         <button class="icon-btn" data-panel="close" aria-label="Schließen">×</button>
       </div>
@@ -88,7 +89,14 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
           </label>` : html`<dl class="kv"><dt>Mechaniker</dt><dd>${order.mechanic?.name || '– nicht zugewiesen –'}</dd></dl>`}
           ${order.can_plan ? html`<label class="field"><span>Voraussichtlicher Reparaturtermin <small>(sehen die Fahrer, steht im Kalender)</small></span>
             <input type="date" data-panel="planned" min="2020-01-01" max="2099-12-31" value="${order.planned_date || ''}" ${done ? html`disabled` : ''}>
-          </label>` : html`<dl class="kv"><dt>Termin</dt><dd>${order.planned_date ? fmtYmd(order.planned_date) : '–'}</dd></dl>`}
+          </label>
+          <div class="inline-form">
+            <label class="field"><span>Geschätzte Dauer in Tagen</span><input data-panel="duration" name="duration_days" inputmode="decimal" maxlength="6" placeholder="z. B. 1 oder 0,5"
+              value="${order.duration_days != null ? String(order.duration_days).replace('.', ',') : ''}" ${done ? html`disabled` : ''}></label>
+            <label class="field"><span>bei Bedarf Stunden</span><input data-panel="duration" name="duration_hours" inputmode="decimal" maxlength="6" placeholder="z. B. 3"
+              value="${order.duration_hours != null ? String(order.duration_hours).replace('.', ',') : ''}" ${done ? html`disabled` : ''}></label>
+          </div>` : html`<dl class="kv"><dt>Termin</dt><dd>${order.planned_date ? fmtYmd(order.planned_date) : '–'}</dd>
+            <dt>Geschätzte Dauer</dt><dd>${fmtDuration(order.duration_days, order.duration_hours) || '–'}</dd></dl>`}
         </section>
 
         <section>
@@ -336,6 +344,15 @@ ${textValue}` : textValue;
     if (e.target.matches('[data-panel=planned]')) {
       const v = e.target.value;
       await run(() => patch({ planned_date: v || null }), v ? 'Termin gespeichert.' : 'Termin entfernt.');
+      return;
+    }
+    if (e.target.matches('[data-panel=duration]')) {
+      const s = e.target.value.trim().replace(',', '.');
+      if (s && !(Number(s) > 0)) {
+        toast('Bitte die Dauer als Zahl angeben, z. B. 1 oder 0,5.', 'error');
+        return;
+      }
+      await run(() => patch({ [e.target.name]: s ? Number(s) : null }), s ? 'Geschätzte Dauer gespeichert.' : 'Geschätzte Dauer entfernt.');
       return;
     }
     if (e.target.matches('[data-panel=mechanic]')) {

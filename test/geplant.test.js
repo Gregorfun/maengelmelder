@@ -70,3 +70,35 @@ test('Termin des Auftrags steht im Kalender und verschwindet mit dem Termin', as
   await req('wl', 'PATCH', `/api/orders/${orderId}`, { planned_date: null });
   assert.equal((await req('wl', 'GET', '/api/dispo/calendar?month=2026-12')).data.orders.length, 0);
 });
+
+test('Geschätzte Dauer: Auftrag reicht im Kalender über mehrere Tage, Dispo-Bericht übernimmt sie', async () => {
+  const bad = await req('wl', 'PATCH', `/api/orders/${orderId}`, { duration_days: -1 });
+  assert.equal(bad.status, 400);
+  const ok = await req('wl', 'PATCH', `/api/orders/${orderId}`, { planned_date: '2026-11-29', duration_days: 3, duration_hours: 2 });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.order.duration_days, 3);
+  assert.equal(ok.data.order.duration_hours, 2);
+  // Beginn vor dem Monat, Ende im Monat → steht im Dezember
+  const cal = (await req('wl', 'GET', '/api/dispo/calendar?month=2026-12')).data.orders.find((x) => x.id === orderId);
+  assert.ok(cal);
+  assert.equal(cal.end_date, '2026-12-01');
+  assert.equal(cal.duration, '3 Tage + 2 Std.');
+  const vid = ok.data.order.vehicle.id;
+  const form = await req('wl', 'GET', `/api/dispo/form/${vid}`);
+  assert.equal(form.data.duration_days, 3);
+  assert.equal(form.data.duration_hours, 2);
+  const board = await req('wl', 'GET', '/api/orders/board');
+  assert.equal(board.data.can_dispo, true);
+  const cleared = await req('wl', 'PATCH', `/api/orders/${orderId}`, { duration_days: null, duration_hours: '' });
+  assert.equal(cleared.data.order.duration_days, null);
+  assert.equal(cleared.data.order.duration_hours, null);
+});
+
+test('Dauer gleich beim Anlegen des Auftrags', async () => {
+  const vid = db.prepare('SELECT id FROM vehicles LIMIT 1').pluck().get();
+  const rep = await req('wl', 'POST', '/api/reports', { vehicle_id: vid, areas: ['bremsen'], readiness: 'kann_warten', description: 'Bremse quietscht' });
+  const ord = await req('wl', 'POST', `/api/reports/${rep.data.report.id}/order`, { duration_days: 0.5 });
+  assert.equal(ord.status, 201);
+  assert.equal(ord.data.order.duration_days, 0.5);
+  assert.equal(ord.data.order.duration_hours, null);
+});

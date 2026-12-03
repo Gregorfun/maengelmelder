@@ -698,6 +698,12 @@ const MIGRATIONS = [
   CREATE INDEX idx_kb_service_cases_vehicle ON kb_service_cases(vehicle_number);
   CREATE INDEX idx_kb_schematic_pins_signal ON kb_schematic_pins(crane_model, document, signal);
   `,
+
+  // Geschätzte Reparaturdauer am Auftrag (Tage, bei Bedarf Stunden) – für Kalender und Mängelbericht an die Dispo
+  `
+  ALTER TABLE orders ADD COLUMN duration_days REAL;
+  ALTER TABLE orders ADD COLUMN duration_hours REAL;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

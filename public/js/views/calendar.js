@@ -46,6 +46,7 @@ function popContent(a) {
     </div>
     <dl class="cal-pop-facts">
       <dt>Termin</dt><dd>${a.period}</dd>
+      ${a.duration && a.duration !== '–' ? html`<dt>Dauer (Schätzung)</dt><dd>${a.duration}</dd>` : ''}
       <dt>Auftrag</dt><dd>${a.number} · ${labelOf(ORDER_STATUS, a.order_status)}</dd>
       <dt>Mechaniker</dt><dd>${a.mechanic || 'nicht zugewiesen'}</dd>
       ${a.topic ? html`<dt>Thema</dt><dd>${a.topic}</dd>` : ''}
@@ -125,8 +126,8 @@ export async function mount(root, route) {
     const items = [
       ...data.appointments.map((a) => ({ ...a, href: `#/dispo/${a.request_id}` })),
       ...(data.orders || []).map((o) => ({
-        ...o, kind: 'auftrag', id: `o${o.id}`, status: 'auftrag', order_status: o.status, start_date: o.planned_date, end_date: o.planned_date,
-        start_time: null, period: fmtYmd(o.planned_date), href: data.can_open_orders ? `#/werkstatt/board/auftrag/${o.id}` : fallback,
+        ...o, kind: 'auftrag', id: `o${o.id}`, status: 'auftrag', order_status: o.status, start_date: o.planned_date, end_date: o.end_date || o.planned_date,
+        start_time: null, period: `${fmtYmd(o.planned_date)}${o.end_date && o.end_date !== o.planned_date ? ` – ${fmtYmd(o.end_date)}` : ''}`, href: data.can_open_orders ? `#/werkstatt/board/auftrag/${o.id}` : fallback,
       })),
     ].sort((x, y) => x.start_date.localeCompare(y.start_date));
     byId = new Map(items.map((a) => [String(a.id), a]));

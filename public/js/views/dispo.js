@@ -168,8 +168,8 @@ export async function mount(root, route, ctx) {
             <img src="/api/files/${encodeURIComponent(p.id)}" alt="Foto zu ${p.report}" loading="lazy"><span>${p.report}</span></label>`)}</div></fieldset>` : ''}
         <h2>An die Dispo übergeben</h2>
         <div class="grid-3">
-          <label class="field"><span>Geschätzte Reparaturdauer in Tagen</span><input name="duration_days" inputmode="decimal" placeholder="z. B. 1 oder 0,5" maxlength="6"></label>
-          <label class="field"><span>bei Bedarf Stunden</span><input name="duration_hours" inputmode="decimal" placeholder="z. B. 3" maxlength="6"></label>
+          <label class="field"><span>Geschätzte Reparaturdauer in Tagen</span><input name="duration_days" inputmode="decimal" placeholder="z. B. 1 oder 0,5" maxlength="6" value="${f.duration_days != null ? String(f.duration_days).replace('.', ',') : ''}"></label>
+          <label class="field"><span>bei Bedarf Stunden</span><input name="duration_hours" inputmode="decimal" placeholder="z. B. 3" maxlength="6" value="${f.duration_hours != null ? String(f.duration_hours).replace('.', ',') : ''}"></label>
           <label class="field"><span>Hinweis für die Dispo</span><input name="note" maxlength="500"></label>
         </div>
         <div class="row wrap">

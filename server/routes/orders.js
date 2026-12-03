@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { can, requirePerm } from '../auth.js';
-import { HttpError, id, isoDate, notFound, number, oneOf, planDate, text } from '../http.js';
+import { HttpError, durationFields, id, isoDate, notFound, number, oneOf, planDate, text } from '../http.js';
 import {
   addOrderEvent, berlinDate, getMechanic, getOrder, getOrderDetail, getOrderRow, likePattern, listOrders, nowIso,
   touchOrder,
@@ -10,6 +10,7 @@ import { buildCase, suggestRepair } from '../ai.js';
 import { notify, orderRouteFor } from '../notify.js';
 import { cleanFindings, errorCardsForOrder, findingsForOrder, saveFindings } from '../repair-help.js';
 import { appLink } from '../telegram.js';
+import { durationLabel } from './dispo.js';
 
 const DONE_DAYS = 30;
 const fmtHours = (h) => String(h).replace('.', ',');
@@ -88,7 +89,7 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     });
     const columns = Object.fromEntries(ORDER_STATUS.map((s) => [s.key, []]));
     for (const o of orders) columns[o.status].push(o);
-    res.json({ columns, done_days: DONE_DAYS });
+    res.json({ columns, done_days: DONE_DAYS, can_dispo: can(req.user, 'dispo_werkstatt') });
   });
 
   // Archiv erledigter Aufträge mit Suche
@@ -128,6 +129,7 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     const order = getOrderDetail(db, orderId);
     order.can_assign = can(req.user, 'zuordnen');
     order.can_plan = can(req.user, 'werkstatt_bearbeiten');
+    order.can_dispo = can(req.user, 'dispo_werkstatt');
     order.can_work = mayWork(req.user, row);
     // Reparaturhilfe zu den Fehlercodes in den Meldungen und beim Abschluss erfasste Erfahrung
     order.error_help = errorCardsForOrder(db, orderId);
@@ -145,6 +147,10 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     }
     if (b.planned_date !== undefined && !can(req.user, 'werkstatt_bearbeiten')) {
       throw new HttpError(403, 'Den Termin legt die Werkstatt fest.');
+    }
+    const duration = durationFields(b);
+    if (Object.keys(duration).length && !can(req.user, 'werkstatt_bearbeiten')) {
+      throw new HttpError(403, 'Die Reparaturdauer schätzt die Werkstatt.');
     }
     let assigned = null;
     db.transaction(() => {
@@ -172,6 +178,12 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
           const [y, m, d] = (planned || '').split('-');
           addOrderEvent(db, orderId, req.user.id, planned ? `Voraussichtlicher Termin: ${d}.${m}.${y}` : 'Termin entfernt');
         }
+      }
+      const days = duration.duration_days !== undefined ? duration.duration_days : order.duration_days;
+      const hours = duration.duration_hours !== undefined ? duration.duration_hours : order.duration_hours;
+      if (days !== order.duration_days || hours !== order.duration_hours) {
+        db.prepare('UPDATE orders SET duration_days = ?, duration_hours = ? WHERE id = ?').run(days, hours, orderId);
+        addOrderEvent(db, orderId, req.user.id, days == null && hours == null ? 'Geschätzte Dauer entfernt' : `Geschätzte Dauer: ${durationLabel(days, hours)}`);
       }
       if (b.final_report !== undefined) {
         db.prepare('UPDATE orders SET final_report = ? WHERE id = ?')

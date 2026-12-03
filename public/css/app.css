@@ -366,6 +366,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
   border-radius: var(--radius-sm); padding: .6rem .7rem; box-shadow: var(--shadow);
 }
 .order-card:hover { border-color: var(--primary); }
+.order-wrap { display: grid; gap: .3rem; }
+.order-wrap > .btn { justify-self: end; }
 .order-card.r-nicht { border-left-color: var(--red); }
 .order-card.r-eingeschraenkt { border-left-color: var(--orange); }
 .order-card.r-kann_warten { border-left-color: var(--green); }

@@ -186,7 +186,11 @@ export default function dispoRoutes({ db, config, logger }) {
     const body = reports.map((x, i) => `${i + 1}. ${fmtYmd(berlinDate(new Date(x.created_at)))} – ${x.areas.map((a) => labelOf(AREAS, a)).join(', ')}: ${x.description.replace(/\s+/g, ' ').trim()}`).join('\n');
     const photos = reports.flatMap((x) => x.files.filter((f) => PDF_IMAGE.test(f.mime)).map((f) => ({ id: f.id, report: x.number, name: f.name })));
     const active = db.prepare(`SELECT id, status FROM dispo_requests WHERE vehicle_id = ? AND status IN ('offen','terminiert') ORDER BY id DESC`).all(v.id);
+    // Geschätzte Dauer der offenen Aufträge des Fahrzeugs als Vorschlag
+    const dur = db.prepare(`SELECT SUM(duration_days) AS days, SUM(duration_hours) AS hours FROM orders WHERE vehicle_id = ? AND status <> 'erledigt'`).get(v.id);
     res.json({
+      duration_days: dur.days ?? null,
+      duration_hours: dur.hours ?? null,
       vehicle: v,
       header,
       body,
@@ -291,10 +295,13 @@ export default function dispoRoutes({ db, config, logger }) {
     // Werkstatt-Termine: Aufträge mit voraussichtlichem Reparaturtermin. Steht der Termin schon als
     // bestätigter Dispo-Termin im Kalender, erscheint der Auftrag nicht doppelt.
     const shown = new Set(appointments.filter((a) => a.status === 'bestaetigt').flatMap((a) => a.orders.map((n) => `${n}|${a.start_date}`)));
+    // Mehrtägige Aufträge (geschätzte Dauer in Tagen) reichen vom Termin über die ganze Dauer.
     const orders = listOrders(db, {
-      where: `o.status <> 'erledigt' AND o.planned_date BETWEEN ? AND ?`, params: [from, to], order: 'o.planned_date, o.id',
-    }).filter((o) => !shown.has(`${o.number}|${o.planned_date}`)).map((o) => ({
-      id: o.id, number: o.number, status: o.status, planned_date: o.planned_date,
+      where: `o.status <> 'erledigt' AND o.planned_date BETWEEN ? AND ?`, params: [addDays(from, -366), to], order: 'o.planned_date, o.id',
+    }).map((o) => ({ ...o, end_date: addDays(o.planned_date, Math.max(1, Math.ceil(o.duration_days || 0)) - 1) }))
+      .filter((o) => o.end_date >= from && !shown.has(`${o.number}|${o.planned_date}`)).map((o) => ({
+      id: o.id, number: o.number, status: o.status, planned_date: o.planned_date, end_date: o.end_date,
+      duration: durationLabel(o.duration_days, o.duration_hours),
       vehicle_id: o.vehicle.id, vehicle_number: o.vehicle.number, vehicle_name: o.vehicle.name, vehicle_plate: o.vehicle.plate,
       mechanic: o.mechanic?.name || null, readiness: o.readiness, report_count: o.report_count,
       topic: o.areas.map((k) => labelOf(AREAS, k)).join(', '),

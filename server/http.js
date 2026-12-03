@@ -66,6 +66,15 @@ export function isoDate(value, label, { required = false } = {}) {
   return s;
 }
 
+/** Geschätzte Reparaturdauer aus { duration_days, duration_hours }; nur angegebene Felder kommen zurück (leer = null). */
+export function durationFields(b) {
+  const out = {};
+  const empty = (v) => v === null || v === '';
+  if (b.duration_days !== undefined) out.duration_days = empty(b.duration_days) ? null : number(b.duration_days, 'Dauer in Tagen', { min: 0.1, max: 365 });
+  if (b.duration_hours !== undefined) out.duration_hours = empty(b.duration_hours) ? null : number(b.duration_hours, 'Dauer in Stunden', { min: 0.1, max: 999 });
+  return out;
+}
+
 /** Termin der Planung: gültiges Datum mit plausiblem Jahr (fängt Tippfehler wie 14.12.0002 ab). */
 export function planDate(value, label) {
   const s = isoDate(value, label);

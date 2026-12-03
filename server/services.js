@@ -272,6 +272,8 @@ function orderJson(row) {
     mechanic: row.mechanic_id ? { id: row.mechanic_id, name: row.mechanic_name } : null,
     final_report: row.final_report,
     planned_date: row.planned_date,
+    duration_days: row.duration_days ?? null,
+    duration_hours: row.duration_hours ?? null,
     created_by: row.created_by_name,
     created_at: row.created_at,
     updated_at: row.updated_at,
