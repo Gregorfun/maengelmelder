@@ -25,8 +25,9 @@ test('Grove: nur der deutsche Teil', () => {
 
 test('Reiter Bauteile: keine fremden Namen und keine Reste', () => {
   const tab = (description, o = {}) => componentName({ crane_model: 'LTM1110-5.1', description, ...o });
-  for (const t of ['Angle sensor, base', 'Angle sensor', 'Pneumatic connection for', 'Hoist gear 1', 'Wiper motor front screen,\n60 W', 'Proiettore\ntelecamera, 20 W\n(sz. fig.)\nliebherr', '60 W']) assert.equal(tab(t), '', t);
+  for (const t of ['Angle sensor, base', 'Angle sensor', 'Pneumatic connection for', 'Hoist gear 1', 'Wiper motor roof, 60 W', 'Ventilador, 5 W', 'Eje 1', 'Llave de paso', 'Pompa portata variabile', 'Cable drum LT 300/379', 'Wiper motor front screen,\n60 W', 'Proiettore\ntelecamera, 20 W\n(sz. fig.)\nliebherr', '60 W']) assert.equal(tab(t), '', t);
   assert.equal(tab('Druckregelventil PCV Pressure-'), 'Druckregelventil PCV');
   assert.equal(tab(null, { group_name: 'NOTBETRIEB Widerstände' }), 'NOTBETRIEB Widerstände');
+  for (const t of ['Freigabe Hydraulik (Load Sensing)', 'Motor Gebläse', 'Wischermotor Dach, 60 W', 'Bluetooth Terminal (BTT)', 'Generator', 'Bedien- und Kontrolleinheit']) assert.equal(tab(t), t, t);
   assert.equal(tab('Magnetventil,\nAusleger'), 'Magnetventil, Ausleger');
 });
