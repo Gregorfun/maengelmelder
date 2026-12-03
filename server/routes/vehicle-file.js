@@ -330,7 +330,7 @@ export function vehicleFileRoutes({ db, config }) {
         snippet(kb_pages_fts, 0, char(1), char(2), ' … ', 24) AS snippet
       FROM kb_pages_fts JOIN kb_pages p ON p.id = kb_pages_fts.rowid
       WHERE kb_pages_fts MATCH ? AND (${cond})
-      ORDER BY rank LIMIT 60`).all(match, ...scope.flatMap((d) => [d.model, d.document]));
+      ORDER BY p.document LIKE 'ersatzteilkatalog%', rank LIMIT 60`).all(match, ...scope.flatMap((d) => [d.model, d.document]));
     res.json({ hits });
   });
 

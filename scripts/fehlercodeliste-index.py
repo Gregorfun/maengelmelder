@@ -18,7 +18,7 @@ import sys
 import pymupdf
 
 CODE_RE = re.compile(r'^[0-9A-F]{6}$')
-DEVICE_RE = re.compile(r'^(?!\d{6}:)[A-Z0-9][^:.]{2,40}: \S')
+DEVICE_RE = re.compile(r'^(?!\d{6}:|Fehlercode )[A-Z0-9][^:.]{2,40}: \S')
 SHEET_RE = re.compile(r'^[A-Z]-\d+\.[A-F]\d(?:/(?:\d+\.[A-F]\d|@)?)*$')
 FOOTER_RE = re.compile(r'Seite\s+\d+\s+von\s+\d+')
 LSB_RE = re.compile(r'\bLSB([A-H])\s+Teilnehmer\s+Adr\.?\s*(\d{1,2})\b')

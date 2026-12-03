@@ -503,7 +503,7 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   übernommen (Tabellen `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags`). Die PDFs selbst kommen nicht ins Git.
 - **Fahrzeugeigene Fehlercodeliste:** Codes mit der Herkunft `fehlercodeliste-<Fahrzeugnr>` gelten nur für dieses Fahrzeug
   und ersetzen dort die Liste des Modells (`errorScope` in `server/legacy.js`); Leitungsweg, Blatt und Sicherung kommen dann
-  aus `schaltplan-<Fahrzeugnr>`. So eingelesen für #1053 und #1003 (dort fehlt im Plan die Sicherungstabelle des Oberwagens, sie kommt mit Hinweis aus dem Modell-Plan):
+  aus `schaltplan-<Fahrzeugnr>`. So eingelesen für #1053, #1052 und #1003 (dort fehlt im Plan die Sicherungstabelle des Oberwagens, sie kommt mit Hinweis aus dem Modell-Plan):
   `handbuch:import -- LTM1250-5.1 schaltplan-1053 "Schaltplan Elektrik (#1053)" spl.pdf --blaetter index.json`,
   `schaltplan:import -- index.json`, `fehlercodes:import -- liste.json` (aus `scripts/fehlercodeliste-index.py`).
 - **BMK-Seiten:** Kennzeichen auf der Karte (Messpunkt, Bauteil an der Leitung, LSB-Teilnehmer, Sicherung) sind Links
