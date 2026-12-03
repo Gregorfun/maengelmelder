@@ -5,7 +5,7 @@
 // Die Analyse wird gespeichert und geht mit dem Auftrag an den Mechaniker.
 import { AREAS, labelOf } from '../public/js/constants.js';
 import { buildReportCase, suggestRepair } from './ai.js';
-import { codesInText, kbModels, measuringPoint, modelsForVehicle } from './legacy.js';
+import { codesInText, errorScope, kbModels, measuringPoint, modelsForVehicle } from './legacy.js';
 import { HttpError } from './http.js';
 
 const STOP = new Set(`aber alle auch beim beim bitte dann dass dem den der des die dies diese doch durch eine einem einen einer eines
@@ -83,10 +83,11 @@ export function analysisFacts(db, reportId) {
   // Hersteller-Fehlercodes aus dem Text
   const codes = codesInText(rep.description);
   const models = modelsForVehicle({ number: rep.v_number, name: rep.v_name, type: rep.v_type, kb_model: rep.v_kb_model }, kbModels(db));
+  const scope = errorScope(db, { number: rep.v_number }, models);
   const errorCodes = codes.length && models.length
     ? db.prepare(`SELECT crane_model, code, short_text, long_text FROM kb_error_codes
-        WHERE code IN (${codes.map(() => '?').join(',')}) AND crane_model IN (${models.map(() => '?').join(',')}) LIMIT 10`)
-      .all(...codes, ...models)
+        WHERE code IN (${codes.map(() => '?').join(',')}) AND ${scope.sql} LIMIT 10`)
+      .all(...codes, ...scope.params)
       .map((e) => {
         const p = measuringPoint(e.long_text);
         return {

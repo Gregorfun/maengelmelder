@@ -12,6 +12,7 @@ const MAX_PLUG_HOPS = 2; // Steuergerät → Stecker → Stecker → Bauteil; me
 const GROUND_RE = /^MSP\d|^MP\d/; // Masse-Stützpunkte sind keine Bauteile
 const FUSE_RE = /^F\d{1,4}$/;
 const MAX_PINS = 60;
+const TERMINAL_RE = /^[BEHMNSY]\d/; // Geber, Ventil, Schalter, Motor, Leuchte: hier endet der Leitungsweg
 
 /** Art eines Bauteils nach dem Kennbuchstaben (IEC 81346 / Liebherr-Praxis). */
 export const PART_KINDS = {
@@ -27,8 +28,8 @@ export function partKind(bmk) {
 const baseOf = (tag) => String(tag).split('.')[0];
 
 /** Gibt es zu diesem Modell einen Schaltplan-Index? */
-export function hasSchematicIndex(db, model) {
-  return !!db.prepare('SELECT 1 FROM kb_schematic_pins WHERE crane_model = ? LIMIT 1').get(model);
+export function hasSchematicIndex(db, model, document = 'schaltplan') {
+  return !!db.prepare('SELECT 1 FROM kb_schematic_pins WHERE crane_model = ? AND document = ? LIMIT 1').get(model, document);
 }
 
 function sheetKeys(db, model, document) {
@@ -83,7 +84,9 @@ function connected(db, model, document, start, followPlugs, sheets) {
       queue.push(n);
     }
   }
-  return out;
+  // Ist ein Bauteil erreicht, führen weitere Sprünge über gleichnamige Stecker nur zu Nachbarn und Varianten
+  const reached = Math.min(...out.filter((p) => p.base !== start.base && TERMINAL_RE.test(p.base)).map((p) => hops.get(p.id)));
+  return Number.isFinite(reached) ? out.filter((p) => hops.get(p.id) <= reached) : out;
 }
 
 /** Bauteile an den Enden der benutzten Leitungen (Kennzeichen in der Nähe des Leitungsendes). */
@@ -143,7 +146,8 @@ export function traceSignal(db, model, point, document = 'schaltplan') {
     }
   }
   const exclude = new Set([point.component, ...direct]);
-  const ends = bus ? [] : partsAtWireEnds(db, model, document, pins, exclude);
+  // Kennzeichen in der Nähe nur, wenn kein Bauteil mit Anschluss an der Leitung steht
+  const ends = bus || direct.some((b) => TERMINAL_RE.test(b)) ? [] : partsAtWireEnds(db, model, document, pins, exclude);
   const parts = [...direct.map((bmk) => ({ bmk, via: 'pin' })), ...[...new Set(ends)].map((bmk) => ({ bmk, via: 'leitung' }))];
   // Sicherungen auf den Blättern des Stromkreises (Versorgung von Geber/Verbraucher)
   if (!bus) {

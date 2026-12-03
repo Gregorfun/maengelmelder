@@ -19,12 +19,14 @@ import sys
 
 import pymupdf
 
-TAG_RE = re.compile(r'^-([A-Z]{1,3}\d{1,4}[A-Z]?(?:\.[A-Z0-9]+)*)$')
+TAG_RE = re.compile(r'^-([A-Z]{1,3}\d{1,4}[A-Z]?(?:\.[A-Za-z0-9]+)*)$')
 CONNECTOR_RE = re.compile(r'^([A-Z]{1,3}\d{1,4}[A-Z]?)\.(X\d{1,3}[A-Z]?)$')
 PIN_RE = re.compile(r'^[0-9]{1,3}[A-Z]?$|^[A-Z][0-9]{0,2}$')
 REF_RE = re.compile(r'^/(\d{1,3})\.([A-F])(\d)$')
 WORD_RE = re.compile(r'^[A-ZÄÖÜ][A-ZÄÖÜß0-9/()\-.,+ ]*$')
 SHIFT = 29
+BASE_WIDTH = 842
+NEAR = 30  # so weit darf eine Pin-Nummer rechts vom Kennzeichen eines Bauteils stehen
 # Umlaute landen nach dem Verschieben auf Steuerzeichen (aus den Plänen ermittelt)
 UMLAUT_FIX = {'\x7f': 'Ä', '\x84': 'Ö', '\x85': 'Ü', '\x89': 'ä', '\x9e': 'ü'}
 
@@ -40,9 +42,15 @@ def decode(text):
     return ''.join(out)
 
 
+def page_matrix(page):
+    """Drehung und Maßstab: Alle Abstände unten gelten für A4 quer (842 pt breit); manche Pläne sind als A3 ausgegeben."""
+    k = BASE_WIDTH / page.rect.width if page.rect.width > page.rect.height else 1
+    return page.rotation_matrix * pymupdf.Matrix(k, k)
+
+
 def page_words(page):
     """Wörter mit Lage in Leserichtung (Drehung berücksichtigt), roh und zurückgerechnet."""
-    m = page.rotation_matrix
+    m = page_matrix(page)
     raw = page.get_text('rawdict')
     words = []
     for block in raw['blocks']:
@@ -104,8 +112,9 @@ def field(g, x, y):
 def vertical_runs(page):
     """Senkrechte Leitungen der Seite als durchgehende Stücke: {x: [(y0, y1), …]}.
     Kleine Lücken (Steckersymbol, Pin-Nummer) bis 12 pt gelten als durchgehend."""
-    m = page.rotation_matrix
+    m = page_matrix(page)
     by_x = {}
+    level = []
     for d in page.get_drawings():
         if (d.get('width') or 0) < 0.3:
             continue  # dünne Linien: Rahmen, Raster, Bemaßung
@@ -115,6 +124,8 @@ def vertical_runs(page):
             a, b = it[1] * m, it[2] * m
             if abs(a.x - b.x) < 0.3 and abs(a.y - b.y) > 0.5:
                 by_x.setdefault(round(a.x * 2) / 2, []).append((min(a.y, b.y), max(a.y, b.y)))
+            elif abs(a.y - b.y) < 0.3 and abs(a.x - b.x) > 2:
+                level.append((a.x, b.x, (a.y + b.y) / 2))
     runs = {}
     for x, segs in by_x.items():
         segs.sort()
@@ -125,7 +136,43 @@ def vertical_runs(page):
             else:
                 merged.append([y0, y1])
         runs[x] = merged
-    return runs
+    return runs, corners(runs, level)
+
+
+def corners(runs, level):
+    """Leitungen, die abknicken: waagrechtes Stück, dessen beide Enden genau an Enden senkrechter Stücke liegen.
+    Nur eindeutige Ecken (Abzweige und Kreuzungen nicht). Ergebnis: {Stück: Stück, zu dem es gehört}."""
+    ends = []
+    for x, merged in runs.items():
+        for i, (y0, y1) in enumerate(merged):
+            ends.append((x, y0, f'{x}:{i}'))
+            ends.append((x, y1, f'{x}:{i}'))
+
+    def at(x, y):
+        return {k for ex, ey, k in ends if abs(ex - x) < 0.6 and abs(ey - y) < 0.8}
+
+    touch = {}
+    for xa, xb, y in level:
+        for x in (xa, xb):
+            touch[(round(x), round(y))] = touch.get((round(x), round(y)), 0) + 1
+    joined = {}
+
+    def root(k):
+        while k in joined:
+            k = joined[k]
+        return k
+
+    for xa, xb, y in level:
+        if touch[(round(xa), round(y))] > 1 or touch[(round(xb), round(y))] > 1:
+            continue
+        a, b = at(xa, y), at(xb, y)
+        if len(a) != 1 or len(b) != 1:
+            continue
+        ra, rb = root(a.pop()), root(b.pop())
+        # kleine Vierecke (Spulen, Symbole) sind keine Leitungen
+        if ra != rb:
+            joined[rb] = ra
+    return {k: root(k) for k in joined}
 
 
 def wire_of(runs, x0, y):
@@ -162,19 +209,15 @@ def fuse_table(words):
         # Beschreibung steht links vom BMK: ab der Farbspalte der Tabellenhälfte davor bzw. ab dem Rahmen
         left = [o for o in heads if o['x'] < h['x'] - 50]
         desc_from = (max(o['x'] for o in left) + (v['x'] - h['x']) * 1.8 + 40) if left else 45
-        cells = {}
+        cells = []
         for w in words:
             if w['y'] <= h['y'] + 4 or w['x'] > colour_x + 60 or w['x'] < desc_from:
                 continue
             if w['x'] > h['x'] + 260:
                 continue
-            key = round(w['y'] / 3)
-            cells.setdefault(key, []).append(w)
-        for key in sorted(cells):
-            line = cells[key]
-            fuse = next((w for w in line if abs(w['x'] - h['x']) < 25 and FUSE_RE.match(w['t'])), None)
-            if not fuse:
-                continue
+            cells.append(w)
+        for fuse in sorted((w for w in cells if abs(w['x'] - h['x']) < 25 and FUSE_RE.match(w['t'])), key=lambda w: w['y']):
+            line = [w for w in cells if abs(w['y'] - fuse['y']) < 2]
             rating = next((w['t'] for w in line if abs(w['x'] - v['x']) < 25 and RATING_RE.match(w['t'])), None)
             colour = next((w['t'] for w in line if abs(w['x'] - colour_x) < 30 and re.fullmatch(r'[A-Z]{2,3}', w['t'])), None)
             text = ' '.join(w['t'] for w in sorted(line, key=lambda w: w['x']) if w['x'] < h['x'] - 10).strip()
@@ -183,11 +226,26 @@ def fuse_table(words):
     return rows
 
 
+def join_words(words):
+    """Beschriftungen als Wortgruppen („AUS HINTEN RECHTS“): manche Pläne trennen an Leerzeichen."""
+    out = []
+    for w in sorted(words, key=lambda w: (round(w['y']), w['x'])):
+        prev = next((o for o in reversed(out[-6:]) if abs(o['y'] - w['y']) < 1 and 0 <= w['x'] - o['x1'] < 3.5), None)
+        if prev and re.match(r'^[A-ZÄÖÜ0-9(/]', w['t']) and re.match(r'^[A-ZÄÖÜ]', prev['t']):
+            prev['t'] += ' ' + w['t']
+            prev['x1'] = w['x1']
+        else:
+            out.append(dict(w))
+    return out
+
+
 def index_page(page):
-    width, height = page.rect.width, page.rect.height
+    k = page_matrix(page).a if page.rotation == 0 else 1
+    width, height = page.rect.width * k, page.rect.height * k
     words = choose_encoding(page_words(page))
     g = grid(words, width, height)
-    runs = vertical_runs(page)
+    runs, bends = vertical_runs(page)
+    phrases = join_words(words)
     wire_ids = {}
     tags = []
     tag_words = []
@@ -203,6 +261,9 @@ def index_page(page):
         if not PIN_RE.match(o['t']) or len(o['t']) > 3:
             continue
         owners = [(tag, w) for tag, w in tag_words if -10 <= o['y'] - w['y'] <= 3 and 0 <= o['x'] - w['x1'] < 120]
+        # Klemmen im Symbol („X1“ an der Ventilspule) haben links kein Kennzeichen; das nächste gehört zum Nachbarbauteil.
+        # Über größeren Abstand zählen deshalb nur Stecker („-X7.S“, „-B50.X“ mit mehreren Pins nebeneinander).
+        owners = [(tag, w) for tag, w in owners if o['x'] - w['x1'] < NEAR or tag[0] == 'X' or '.' in tag]
         if not owners:
             continue
         tag, w = min(owners, key=lambda tw: (o['x'] - tw[1]['x1']) + 4 * abs(o['y'] - tw[1]['y']))
@@ -210,6 +271,7 @@ def index_page(page):
         rec = {'tag': tag, 'pin': o['t'], 'x': round(px, 1), 'y': round(o['y'], 1), 'field': field(g, px, o['y'])}
         wire = wire_of(runs, o['x'], (o['y'] + o['y1']) / 2)
         if wire:
+            wire = bends.get(wire, wire)
             rec['w'] = wire_ids.setdefault(wire, len(wire_ids) + 1)
         c = CONNECTOR_RE.match(tag)
         if c and o['x'] - w['x1'] < 25 and abs(o['y'] - w['y']) < 2.5:
@@ -222,7 +284,7 @@ def index_page(page):
                 rec['signal'] = signal['t']
                 down = signal['y'] > w['y']
                 sy = signal['y']
-                lines = [s for s in words if (4 < s['y'] - sy < 40 if down else 4 < sy - s['y'] < 40)
+                lines = [s for s in phrases if (4 < s['y'] - sy < 40 if down else 4 < sy - s['y'] < 40)
                          and signal['x'] - 25 < s['x'] < signal['x'] + 45
                          and WORD_RE.match(s['t']) and not s['t'].startswith('LSB-') and s['t'] != 'PWM']
                 label = ' '.join(s['t'] for s in sorted(lines, key=lambda s: (round(s['y']), s['x'])))

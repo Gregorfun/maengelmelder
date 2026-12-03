@@ -31,14 +31,14 @@ export function replacePages(db, model, document, title, pages) {
 }
 
 /**
- * Fehlercodes einer Liste übernehmen. Einträge derselben Herkunft werden ersetzt.
- * onlyNew: fahrzeugeigene Fassung – nur Codes ergänzen, die das Modell noch nicht kennt.
+ * Fehlercodes einer Liste übernehmen. Einträge derselben Herkunft werden ersetzt. Eine fahrzeugeigene
+ * Fassung (Herkunft „fehlercodeliste-<Nr>“) wird vollständig gespeichert und gilt nur für dieses Fahrzeug (errorScope).
  */
-export function importErrorCodes(db, model, source, codes, { onlyNew = false } = {}) {
+export function importErrorCodes(db, model, source, codes) {
   let n = 0;
   db.transaction(() => {
     db.prepare('DELETE FROM kb_error_codes WHERE crane_model = ? AND source = ?').run(model, source);
-    const known = onlyNew ? new Set(db.prepare('SELECT code FROM kb_error_codes WHERE crane_model = ?').pluck().all(model)) : new Set();
+    const known = new Set();
     const ins = db.prepare(`INSERT INTO kb_error_codes (crane_model, code, short_text, long_text, connector, sheet, lsb_address, lsb_key, source)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const c of codes) {

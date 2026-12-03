@@ -6,12 +6,12 @@
 // Fehlercodes Ursache, getauschtes Teil und Ergebnis erfasst (Tabelle repair_findings).
 import { HttpError, oneOf, text } from './http.js';
 import {
-  bmkRefs, codesInText, componentName, documentsForVehicle, kbModels, measuringPoint, modelsForVehicle,
+  bmkRefs, codesInText, componentName, documentsForVehicle, errorScope, kbModels, measuringPoint, modelsForVehicle,
 } from './legacy.js';
 import { bmkDocuments, bmkPageFinder, errorListDocuments, errorListPage } from './bmk-pages.js';
 import { ccsDetails, ccsSteps, ccsTitle, isGrove, parseCcs } from './grove.js';
 import { fusesFor } from './fuses.js';
-import { partKind, partPage, traceSignal } from './schematic.js';
+import { hasSchematicIndex, partKind, partPage, traceSignal } from './schematic.js';
 
 /* ------------------------------------------------------------------ Text zerlegen */
 
@@ -640,7 +640,11 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
     ? db.prepare(`SELECT * FROM kb_components WHERE crane_model = ? AND (${cond.join(' OR ')}) ORDER BY bmk LIMIT 8`).all(...params)
     : [];
   // Leitungsweg im Schaltplan des Modells (darauf beziehen sich Blatt und Feld im Fehlertext)
-  const trace = point && withTrace ? traceSignal(db, e.crane_model, point) : null;
+  // (bei fahrzeugeigener Fehlercodeliste auf den Plan dieses Fahrzeugs)
+  const listOf = /^fehlercodeliste(-.+)$/.exec(e.source || '')?.[1];
+  const plan = listOf && schematic?.model === e.crane_model && schematic.document === `schaltplan${listOf}`
+    && hasSchematicIndex(db, e.crane_model, schematic.document) ? schematic.document : 'schaltplan';
+  const trace = point && withTrace ? traceSignal(db, e.crane_model, point, plan) : null;
   if (trace) trace.parts = rankParts(trace.parts.map((p) => ({ ...p, ...bmkInfo(db, e.crane_model, p.bmk), kind: partKind(p.bmk) })),
     `${trace.label || ''} ${e.short_text || ''}`);
   if (trace) {
@@ -648,7 +652,7 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
   }
   if (lsb) {
     for (const c of lsb.components) {
-      if (withTrace) c.page = partPage(db, e.crane_model, c.bmk);
+      if (withTrace) c.page = partPage(db, e.crane_model, c.bmk, plan);
       c.bmk_page = bmkPage(c.bmk, c.wagon);
     }
   }
@@ -661,7 +665,7 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
       parts: [...(trace?.parts || []).map((p) => p.name || ''), ...(lsb?.components || []).map((c) => c.name || '')],
       supply: SUPPLY_RE.test(e.short_text || ''),
       lsbBus: lsb?.bus_no ?? null,
-    });
+    }, plan);
     // direkt in der Leitung gezeichnete Sicherung, wenn die Sicherungsbelegung nichts liefert
     for (const f of fuses.length ? [] : (trace?.fuses || []).filter((x) => x.via === 'leitung')) {
       if (!fuses.some((x) => x.bmk === f.bmk)) fuses.push({ bmk: f.bmk, rating: f.rating, colour: null, consumer: null, reason: f.via === 'leitung' ? 'leitung' : 'blatt', sheet_key: f.sheet_key ?? null });
@@ -670,18 +674,18 @@ export function errorDetails(db, e, schematic = null, { withTrace = true, docs =
   }
   // Knopf „Schaltplan“: im fahrzeugeigenen Plan die Seite, auf der der Pin wirklich steht
   // (Blattnummern weichen dort ab), sonst das Blatt aus dem Fehlertext im Modell-Plan
-  const own = schematic && schematic.model === e.crane_model && schematic.document !== 'schaltplan' ? schematic.document : null;
+  const own = schematic && schematic.model === e.crane_model && schematic.document !== plan ? schematic.document : null;
   let diagram = null;
   if (own && point && withTrace) diagram = traceSignal(db, e.crane_model, { ...point, sheet_key: null, field: null }, own)?.page_id ?? null;
   if (!diagram && !own && trace?.page_id) diagram = trace.page_id;
   if (!diagram && point?.sheet_key) {
     diagram = db.prepare('SELECT id FROM kb_pages WHERE crane_model = ? AND document = ? AND sheet_key = ? ORDER BY page_no LIMIT 1')
-      .pluck().get(e.crane_model, own || 'schaltplan', point.sheet_key) ?? null;
+      .pluck().get(e.crane_model, own || plan, point.sheet_key) ?? null;
   }
   // Ohne Messstelle im Fehlertext (z. B. Demag „E502 Längengeber Teleskop defekt“): Blatt über Stichworte suchen
   let diagramByWord = null;
   if (!diagram && !point && withTrace && /^E\d{3}$/.test(e.code)) {
-    diagramByWord = schematicPageByWords(db, e.crane_model, own || 'schaltplan', e.short_text);
+    diagramByWord = schematicPageByWords(db, e.crane_model, own || plan, e.short_text);
     diagram = diagramByWord?.id ?? null;
   }
   return {
@@ -797,8 +801,9 @@ export function errorCardsForOrder(db, orderId) {
   if (!models.length) return [];
   const docs = documentsForVehicle(db, v, models);
   const schematic = docs.find((d) => d.document.startsWith('schaltplan') && d.sheets > 0) || null;
-  const rows = db.prepare(`SELECT * FROM kb_error_codes WHERE crane_model IN (${inList(models)}) AND code IN (${inList(codes)})
-    ORDER BY crane_model, id`).all(...models, ...codes);
+  const scope = errorScope(db, v, models);
+  const rows = db.prepare(`SELECT * FROM kb_error_codes WHERE ${scope.sql} AND code IN (${inList(codes)})
+    ORDER BY crane_model, id`).all(...scope.params, ...codes);
   const byCode = new Map();
   for (const r of rows) if (!byCode.has(r.code)) byCode.set(r.code, r);
   const grove = groveModel(models);

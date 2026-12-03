@@ -442,7 +442,7 @@ export async function processDoc(db, config, row, { onProgress } = {}) {
   if (def.process === 'fehlercodes' && !result.scanned) {
     onProgress?.({ phase: 'Fehlercodes lesen' });
     const [list] = await python(config, 'fehlercodeliste-index.py', [`${model}:${document}:${file}`]);
-    result.codes = importErrorCodes(db, model, document, list.codes, { onlyNew: specific });
+    result.codes = importErrorCodes(db, model, document, list.codes);
   }
 
   // PDF in die Handbuch-Ablage (Anzeige der Seiten), dann Seiten und Volltext

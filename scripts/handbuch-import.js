@@ -2,6 +2,7 @@
 // Anzeige und Volltextsuche (kb_pages). Ein vorhandenes Dokument gleichen Namens wird ersetzt.
 // Aufruf: npm run handbuch:import -- <Modell> <Dokument> "<Titel>" <datei.pdf> [--seiten <index.json>]
 //   z. B. LTM1090-4.2 fehlercodeliste "LICCON Fehlercodeliste (Original)" lec_089292.pdf
+//   Schaltplan: --blaetter <index.json> ergänzt die Blattkennungen aus scripts/schaltplan-index.py
 //   Fahrzeugeigene Fassung: Dokumentname mit Fahrzeugnummer, z. B. fehlercodeliste-1030
 // Seitentext kommt aus pdftotext; bei Scans statt dessen aus der Texterkennung (--seiten: Ausgabe von
 // scripts/scan-index.py, dort stehen auch die Blattkennungen „U-21“ für den Reiter „Schaltplan“).
@@ -38,6 +39,9 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   const args = process.argv.slice(2);
   const at = args.indexOf('--seiten');
   const pagesFile = at >= 0 ? args.splice(at, 2)[1] : null;
+  // --blaetter: Blattkennungen („U-110“) aus der Ausgabe von scripts/schaltplan-index.py
+  const bl = args.indexOf('--blaetter');
+  const keysFile = bl >= 0 ? args.splice(bl, 2)[1] : null;
   const [model, document, title, file] = args;
   if (!model || !document || !title || !file || !fs.existsSync(file) || !SAFE.test(model) || !SAFE.test(document)) {
     console.error('Aufruf: npm run handbuch:import -- <Modell> <Dokument> "<Titel>" <datei.pdf>');
@@ -53,6 +57,14 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
     }
     if (doc.pages.length !== texts.length) console.warn(`Achtung: PDF hat ${texts.length} Seiten, Index ${doc.pages.length}.`);
     texts = doc.pages.map((p) => ({ text: p.text, sheet_key: p.sheet_key }));
+  }
+  if (keysFile) {
+    const keys = JSON.parse(fs.readFileSync(keysFile, 'utf8')).find((d) => d.crane_model === model && d.document === document)?.sheet_keys;
+    if (!keys) {
+      console.error(`${keysFile} enthält ${model} ${document} nicht.`);
+      process.exit(1);
+    }
+    texts = texts.map((text, i) => ({ text, sheet_key: keys[i + 1] ?? null }));
   }
   const dir = path.join(config.archiveDir, 'handbuch', model);
   fs.mkdirSync(dir, { recursive: true });

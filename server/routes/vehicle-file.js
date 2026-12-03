@@ -8,7 +8,7 @@ import { ONBOARDING_DONE } from '../../public/js/constants.js';
 import { notify } from '../notify.js';
 import { addOrderEvent, getVehicle, likePattern, listOrders, listReports } from '../services.js';
 import {
-  codesInText, componentName, documentsForVehicle, kbModels, modelsForVehicle, sheetTitle,
+  codesInText, componentName, documentsForVehicle, errorScope, kbModels, modelsForVehicle, sheetTitle,
   syncInfo, trainingDocuments,
 } from '../legacy.js';
 import { documentPath, pageImage, pdfPath } from '../pdfpages.js';
@@ -107,6 +107,7 @@ export function vehicleFileRoutes({ db, config }) {
       WHERE r.vehicle_id = ? AND r.status <> 'abgelehnt'
       GROUP BY ra.area ORDER BY total DESC`).all(new Date(Date.now() - 365 * DAY).toISOString(), v.id);
     const m = inList(models);
+    const scope = errorScope(db, v, models);
     const job = db.prepare('SELECT id, completed_at FROM onboarding_jobs WHERE vehicle_id = ?').get(v.id);
     const jobDocs = job ? db.prepare('SELECT status FROM onboarding_docs WHERE job_id = ? AND required = 1').pluck().all(job.id) : [];
     res.json({
@@ -129,7 +130,7 @@ export function vehicleFileRoutes({ db, config }) {
         datasheets: count('SELECT COUNT(*) FROM legacy_datasheets WHERE vehicle_number = ?', nr),
         documents: count('SELECT COUNT(*) FROM legacy_documents WHERE vehicle_number = ?', nr),
         // Grove: keine Herstellerliste, Codes werden gedeutet – Reiter trotzdem zeigen
-        error_codes: count(`SELECT COUNT(*) FROM kb_error_codes WHERE crane_model IN (${m})`, ...models)
+        error_codes: count(`SELECT COUNT(*) FROM kb_error_codes WHERE ${scope.sql}`, ...scope.params)
           || (groveModel(models) ? Math.max(1, knownCcsCodes(db).size) : 0),
         components: count(`SELECT COUNT(*) FROM kb_components WHERE crane_model IN (${m})`, ...models),
         messages: count(`SELECT COUNT(*) FROM kb_messages WHERE crane_model IN (${m})`, ...models),
@@ -230,23 +231,23 @@ export function vehicleFileRoutes({ db, config }) {
     const v = loadVehicle(req);
     const ctx = kbContext(v);
     if (!ctx.models.length) return res.json({ models: [], mentioned: [], errors: [] });
-    const m = inList(ctx.models);
+    const scope = errorScope(db, v, ctx.models);
     const q = text(req.query.q, 'Suche', { max: 100 });
     let rows;
     let mentioned = [];
     if (q) {
       const p = likePattern(q);
-      rows = db.prepare(`SELECT * FROM kb_error_codes WHERE crane_model IN (${m})
+      rows = db.prepare(`SELECT * FROM kb_error_codes WHERE ${scope.sql}
         AND (code LIKE ? ESCAPE '\\' OR short_text LIKE ? ESCAPE '\\' OR long_text LIKE ? ESCAPE '\\')
         ORDER BY code = ? DESC, code LIKE ? DESC, crane_model, code LIMIT 50`)
-        .all(...ctx.models, p, p, p, q.toUpperCase(), `${q.toUpperCase()}%`);
+        .all(...scope.params, p, p, p, q.toUpperCase(), `${q.toUpperCase()}%`);
     } else {
       // Codes aus offenen Meldungen des Fahrzeugs
       const texts = db.prepare(`SELECT description FROM reports WHERE vehicle_id = ? AND status IN ('neu','auftrag')`).pluck().all(v.id);
       mentioned = codesInText(texts.join(' '));
       rows = mentioned.length
-        ? db.prepare(`SELECT * FROM kb_error_codes WHERE crane_model IN (${m}) AND code IN (${inList(mentioned)}) ORDER BY code`)
-          .all(...ctx.models, ...mentioned)
+        ? db.prepare(`SELECT * FROM kb_error_codes WHERE ${scope.sql} AND code IN (${inList(mentioned)}) ORDER BY code`)
+          .all(...scope.params, ...mentioned)
         : [];
     }
     // Grove CCS: Codes aus der Suche bzw. den Meldungen deuten, dazu die aus Einsatzberichten bekannten

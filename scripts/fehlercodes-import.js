@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { loadEnvFile, readConfig } from '../server/config.js';
 import { openDb } from '../server/db.js';
+import { importErrorCodes } from '../server/kb-import.js';
 import { importCodeList } from '../server/manual-codes.js';
 
 loadEnvFile();
@@ -14,6 +15,8 @@ if (!file || !fs.existsSync(file)) {
 }
 const db = openDb(readConfig().dbFile);
 for (const list of JSON.parse(fs.readFileSync(file, 'utf8'))) {
-  console.log(`${list.crane_model} (${list.source}): ${importCodeList(db, list)} Fehlercodes`);
+  // Herstellerliste (scripts/fehlercodeliste-index.py), auch fahrzeugeigen („fehlercodeliste-1053“)
+  const n = /^fehlercodeliste(-|$)/.test(list.source) ? importErrorCodes(db, list.crane_model, list.source, list.codes) : importCodeList(db, list);
+  console.log(`${list.crane_model} (${list.source}): ${n} Fehlercodes`);
 }
 db.close();

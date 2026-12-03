@@ -304,6 +304,27 @@ export function bmkRefs(text) {
   return [...new Set([...String(text || '').matchAll(BMK_REF_RE)].map((m) => m[1]))];
 }
 
+/**
+ * Fehlercodes, die für ein Fahrzeug gelten (SQL-Bedingung auf kb_error_codes): Eine fahrzeugeigene Liste
+ * (Herkunft „fehlercodeliste-<Fahrzeugnr>“) ersetzt die des Modells, Listen anderer Fahrzeuge bleiben außen vor.
+ */
+export function errorScope(db, vehicle, models) {
+  const own = `fehlercodeliste-${String(vehicle.number).toLowerCase()}`;
+  const has = db.prepare('SELECT 1 FROM kb_error_codes WHERE crane_model = ? AND source = ? LIMIT 1');
+  const cond = [];
+  const params = [];
+  for (const m of models) {
+    if (has.get(m, own)) {
+      cond.push('(crane_model = ? AND source = ?)');
+      params.push(m, own);
+    } else {
+      cond.push("(crane_model = ? AND (source IS NULL OR source NOT GLOB 'fehlercodeliste-*'))");
+      params.push(m);
+    }
+  }
+  return { sql: cond.length ? `(${cond.join(' OR ')})` : '0', params };
+}
+
 /** Erste sinnvolle Zeile als Name eines Bauteils (wie in der Plattform). */
 export function componentName(c) {
   for (const line of String(c.description || '').split('\n')) {

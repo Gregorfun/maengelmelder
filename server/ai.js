@@ -8,7 +8,7 @@
 // Freitexte gehen allerdings unverändert hinaus.
 import Anthropic from '@anthropic-ai/sdk';
 import { AREAS, READINESS, labelOf } from '../public/js/constants.js';
-import { codesInText, measuringPoint, modelsForVehicle, kbModels } from './legacy.js';
+import { codesInText, errorScope, measuringPoint, modelsForVehicle, kbModels } from './legacy.js';
 import { HttpError } from './http.js';
 
 const SYSTEM = `Du unterstützt die Werkstatt eines Kranverleihs (Mobilkrane, LKW, PKW, Anhänger) bei der Fehlersuche.
@@ -84,10 +84,11 @@ function composeCase(db, vehicle, reports, orderId) {
 
   const models = modelsForVehicle(vehicle, kbModels(db));
   const codes = codesInText(reports.map((r) => r.description).join(' '));
+  const scope = errorScope(db, vehicle, models);
   const errors = codes.length && models.length
     ? db.prepare(`SELECT crane_model, code, short_text, long_text FROM kb_error_codes
-        WHERE code IN (${codes.map(() => '?').join(',')}) AND crane_model IN (${models.map(() => '?').join(',')}) LIMIT 10`)
-      .all(...codes, ...models)
+        WHERE code IN (${codes.map(() => '?').join(',')}) AND ${scope.sql} LIMIT 10`)
+      .all(...codes, ...scope.params)
     : [];
 
   const lines = [

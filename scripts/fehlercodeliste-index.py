@@ -18,6 +18,8 @@ import sys
 import pymupdf
 
 CODE_RE = re.compile(r'^[0-9A-F]{6}$')
+DEVICE_RE = re.compile(r'^(?!\d{6}:)[A-Z0-9][^:.]{2,40}: \S')
+SHEET_RE = re.compile(r'^[A-Z]-\d+\.[A-F]\d(?:/(?:\d+\.[A-F]\d|@)?)*$')
 FOOTER_RE = re.compile(r'Seite\s+\d+\s+von\s+\d+')
 LSB_RE = re.compile(r'\bLSB([A-H])\s+Teilnehmer\s+Adr\.?\s*(\d{1,2})\b')
 
@@ -73,8 +75,67 @@ def split_line(ws, col):
     return {k: ' '.join(v) for k, v in cells.items()}
 
 
+def text_lines(page):
+    """Zeilen wie im PDF abgelegt – lange Fehlertexte sind in der Zeile übereinander gedruckt."""
+    lines = {}
+    for x0, y0, x1, y1, t, block, line, _ in page.get_text('words'):
+        lines.setdefault((block, line), []).append((x0, x1, t, (y0 + y1) / 2))
+    return [(ws[0][3], [w[:3] for w in ws]) for ws in lines.values()]
+
+
+def parse_rows(doc):
+    """Neues Format (ab etwa 2025): „Stecker“ und „Blatt“ stehen untereinander in einer Spalte, die Nummer mittig in der Zeile.
+    Die Zeilen sind durch Linien getrennt. Ergebnis wie parse(); None, wenn die Liste anders aufgebaut ist."""
+    entries = []
+    for page in doc:
+        lines = lines_of(page)
+        head = next((dict((t, x0) for x0, _, t in ws) for _, ws in lines if any(t == 'Fehler-Nr.' for _, _, t in ws)), None)
+        stecker = next((x0 for _, ws in lines for x0, _, t in ws if t == 'Stecker'), None)
+        if not head or stecker is None or 'Stecker' in head or 'K' not in head:
+            continue
+        cols = {'text': head['Fehlertext'] - 3, 'stecker': stecker - 4, 'k': head['K'] - 6, 'w': head['W'] - 6}
+        left = head['Fehler-Nr.']
+        ys = set()
+        for d in page.get_drawings():
+            for it in d['items']:
+                box = it[1] if it[0] == 're' else pymupdf.Rect(it[1], it[2]) if it[0] == 'l' else None
+                # Trennlinie der Zeile: beginnt in der Spalte „Fehler-Nr.“
+                if box is not None and box.x0 < left and box.x1 > left + 20:
+                    ys.update((round(box.y0, 1), round(box.y1, 1)))
+        ys = sorted(ys)
+        body = text_lines(page)
+        for top, bottom in zip(ys, ys[1:]):
+            cells = {'code': [], 'text': [], 'stecker': [], 'k': [], 'w': []}
+            for y, ws in body:
+                if not top < y < bottom:
+                    continue
+                row = {k: [] for k in cells}
+                for x0, _, t in ws:
+                    key = 'code' if x0 < cols['text'] else 'text' if x0 < cols['stecker'] else 'stecker' if x0 < cols['k'] else 'k' if x0 < cols['w'] else 'w'
+                    row[key].append(t)
+                for k, v in row.items():
+                    if v:
+                        cells[k].append(' '.join(v))
+            code = ''.join(cells['code'])
+            if not CODE_RE.match(code) or not cells['text']:
+                continue
+            # Bei langen Texten steht die Behebung im PDF vor dem Fehlertext; dieser beginnt mit dem Steuergerät („LSB-EA 2: …“)
+            first = next((i for i, t in enumerate(cells['text']) if DEVICE_RE.match(t)), 0)
+            cells['text'] = cells['text'][first:] + cells['text'][:first]
+            sheet = next((t for t in cells['stecker'] if SHEET_RE.match(t)), '')
+            entries.append({'code': code, 'short': cells['text'][0], 'more': cells['text'][1:],
+                            'stecker': ' '.join(t for t in cells['stecker'] if t != sheet and t != '/@'), 'blatt': sheet,
+                            'k': ' '.join(cells['k']), 'w': ' '.join(cells['w'])})
+    return entries or None
+
+
 def parse(path):
     doc = pymupdf.open(path)
+    entries = parse_rows(doc)
+    return result(entries if entries else parse_lines(doc))
+
+
+def parse_lines(doc):
     entries = []
     cur = None
     col = None
@@ -101,6 +162,10 @@ def parse(path):
                 for key in ('stecker', 'blatt', 'k', 'w'):
                     if c[key] and not cur[key]:
                         cur[key] = c[key]
+    return entries
+
+
+def result(entries):
     out = []
     seen = set()
     for e in entries:

@@ -499,8 +499,13 @@ Steht in einer Meldung ein Hersteller-Fehlercode (6 Zeichen, z. B. `8B5600`), ze
   dort teils ab). Laufen mehrere Codes eines Auftrags über denselben Stecker oder dasselbe Bauteil, steht das auf der Karte.
 
   Der Index entsteht einmalig aus den Schaltplan-PDFs (`scripts/schaltplan-index.py`, braucht PyMuPDF; die E3-Pläne haben
-  eine verschobene Zeichenkodierung, die das Skript zurückrechnet) und wird mit `npm run schaltplan:import -- index.json`
+  eine verschobene Zeichenkodierung, die das Skript zurückrechnet, A3-Ausgaben werden auf A4 umgerechnet) und wird mit `npm run schaltplan:import -- index.json`
   übernommen (Tabellen `kb_schematic_pins`, `kb_schematic_wires`, `kb_schematic_tags`). Die PDFs selbst kommen nicht ins Git.
+- **Fahrzeugeigene Fehlercodeliste:** Codes mit der Herkunft `fehlercodeliste-<Fahrzeugnr>` gelten nur für dieses Fahrzeug
+  und ersetzen dort die Liste des Modells (`errorScope` in `server/legacy.js`); Leitungsweg, Blatt und Sicherung kommen dann
+  aus `schaltplan-<Fahrzeugnr>`. So eingelesen für #1053:
+  `handbuch:import -- LTM1250-5.1 schaltplan-1053 "Schaltplan Elektrik (#1053)" spl.pdf --blaetter index.json`,
+  `schaltplan:import -- index.json`, `fehlercodes:import -- liste.json` (aus `scripts/fehlercodeliste-index.py`).
 - **BMK-Seiten:** Kennzeichen auf der Karte (Messpunkt, Bauteil an der Leitung, LSB-Teilnehmer, Sicherung) sind Links
   auf die Seite der Original-BMK-Liste, auf der das Bauteil steht (fahrzeugeigene Fassung, wenn vorhanden). Ebenso sind die
   Treffer der Bauteilsuche in der Fahrzeugakte anklickbar (`server/bmk-pages.js`).
