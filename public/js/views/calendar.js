@@ -107,17 +107,21 @@ export async function mount(root, route) {
   root.addEventListener('focusout', hidePop);
   window.addEventListener('scroll', hidePop, { passive: true });
 
-  async function apply(r) {
-    hidePop();
+  let lastRoute = route;
+  async function apply(r, { silent = false } = {}) {
+    lastRoute = r;
+    if (!silent) hidePop();
     const month = /^\d{4}-\d{2}$/.test(r.parts[1] || '') ? r.parts[1] : todayYmd().slice(0, 7);
     const weeks = monthWeeks(month);
     const from = weeks[0][0];
     const to = weeks.at(-1)[6];
-    setHtml(root, html`<p class="loading">Wird geladen …</p>`);
+    if (!silent) setHtml(root, html`<p class="loading">Wird geladen …</p>`);
     let data;
     try {
       data = await api(`/dispo/calendar?month=${month}&from=${from}&to=${to}`);
+      if (silent && (r !== lastRoute || !pop.hidden)) return;
     } catch (e) {
+      if (silent) return;
       setHtml(root, html`<section class="page"><div class="card empty"><p>${e.message}</p></div></section>`);
       return;
     }
@@ -176,9 +180,14 @@ export async function mount(root, route) {
     </section>`);
   }
   await apply(route);
+  // Alle 60 s still neu laden (nicht, während eine Termin-Info aufgeklappt ist)
+  const timer = setInterval(() => {
+    if (document.visibilityState === 'visible' && pop.hidden) apply(lastRoute, { silent: true }).catch(() => {});
+  }, 60_000);
   return {
-    update: apply,
+    update: (r) => apply(r),
     unmount() {
+      clearInterval(timer);
       window.removeEventListener('scroll', hidePop);
       pop.remove();
     },

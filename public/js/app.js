@@ -103,8 +103,11 @@ async function refreshBadges() {
   const inspEl = topbar.querySelector('[data-badge=pruefungen]');
   const obEl = topbar.querySelector('[data-badge=verwaltung]');
   const jobs = [api('/messages/count'), dispoEl ? api('/dispo/counts') : null, inspEl ? api('/inspections/counts') : null,
-    obEl ? api('/einlesen/counts') : null];
-  const [mail, dispo, insp, ob] = await Promise.allSettled(jobs);
+    obEl ? api('/einlesen/counts') : null, has('werkstatt_sehen') ? api('/dashboard') : null];
+  const [mail, dispo, insp, ob, dash] = await Promise.allSettled(jobs);
+  // Zahl im Titel des Browser-Tabs: neue Meldungen (Werkstatt) bzw. ungelesene Nachrichten – sichtbar, auch wenn ein anderer Tab vorn ist
+  const waiting = dash.status === 'fulfilled' && dash.value ? dash.value.new_reports : mail.status === 'fulfilled' ? mail.value.unread : 0;
+  document.title = waiting ? `(${waiting}) Mängelmelder` : 'Mängelmelder';
   if (obEl && ob.status === 'fulfilled' && ob.value) {
     setBadge(obEl, ob.value.open, `${ob.value.open} Fahrzeug(e) mit fehlenden Unterlagen (Verwaltung → Fahrzeuge)`);
   }

@@ -48,15 +48,20 @@ export async function mount(root, route, ctx) {
   const isDispo = ctx.user.perms.includes('dispo_termine');
   let current = null; // geladener Bericht (Detail) oder Formulardaten
 
+  let listMode = null; // 'aktiv' | 'abgeschlossen', solange die Liste angezeigt wird (aktualisiert sich selbst)
   async function apply(r) {
     const [, a, b] = r.parts;
+    listMode = null;
     setHtml(root, html`<p class="loading">Wird geladen …</p>`);
     try {
       if (a === 'neu' && b) {
         if (!isWorkshop) throw new Error('Mängelberichte erstellt die Werkstatt.');
         await renderForm(Number(b));
       } else if (a && /^\d+$/.test(a)) await renderDetail(Number(a));
-      else await renderList(a === 'abgeschlossen');
+      else {
+        await renderList(a === 'abgeschlossen');
+        listMode = a === 'abgeschlossen' ? 'abgeschlossen' : 'aktiv';
+      }
     } catch (e) {
       setHtml(root, html`<section class="page"><div class="card empty"><p>${e.message}</p><a class="btn" href="#/dispo">Zur Übersicht</a></div></section>`);
     }
@@ -272,5 +277,9 @@ export async function mount(root, route, ctx) {
   });
 
   await apply(route);
-  return { update: apply };
+  // Liste alle 60 s neu laden, damit neue Berichte und Terminvorschläge ohne Klick erscheinen
+  const timer = setInterval(() => {
+    if (listMode && document.visibilityState === 'visible') renderList(listMode === 'abgeschlossen').catch(() => {});
+  }, 60_000);
+  return { update: apply, unmount: () => clearInterval(timer) };
 }

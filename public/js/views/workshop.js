@@ -60,6 +60,7 @@ export async function mount(root, route, ctx) {
   let archiveOffset = 0;
   let timer = null;
   let soundOn = store.get('mm_sound') === '1';
+  let lastNewReports = null;
   let lastAlertedId = null;
   // Eingang: darf dieser Benutzer zuordnen (Werkstattmeister/Vertretung/Admin)? Analysen bleiben beim Aktualisieren offen.
   let canAssign = false;
@@ -414,7 +415,12 @@ export async function mount(root, route, ctx) {
     try {
       dash = await api('/dashboard');
       renderKpis();
+      document.title = dash.new_reports ? `(${dash.new_reports}) Mängelmelder` : 'Mängelmelder';
+      const alerted = lastAlertedId;
       checkCritical();
+      // Ton auch bei jeder weiteren neuen Meldung (nicht nur „nicht einsatzbereit“), wenn der Ton eingeschaltet ist
+      if (soundOn && lastNewReports !== null && dash.new_reports > lastNewReports && lastAlertedId === alerted) beep();
+      lastNewReports = dash.new_reports;
       const busyInBody = body.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
       if (force || !busyInBody) await loadTab({ force });
     } catch (e) {
@@ -424,9 +430,8 @@ export async function mount(root, route, ctx) {
 
   function schedule() {
     clearInterval(timer);
-    timer = setInterval(() => {
-      if (document.visibilityState === 'visible') refresh();
-    }, REFRESH_MS);
+    // Läuft auch, wenn ein anderer Browser-Tab vorn ist (der Browser bremst dann selbst auf etwa einmal pro Minute)
+    timer = setInterval(() => refresh(), REFRESH_MS);
   }
 
   const onVisible = () => {
