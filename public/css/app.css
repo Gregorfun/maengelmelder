@@ -696,8 +696,13 @@ ul.plain { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .3
 /* ---------- Prüffristen */
 .insp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; margin-bottom: .8rem; }
 .insp-tile { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; padding: .7rem .9rem; border-radius: 10px;
-  border: 1px solid var(--border, #d0d5dd); background: var(--card, #fff); color: inherit; font: inherit; cursor: pointer; text-align: left; }
+  border: 1px solid var(--border); border-left: 4px solid var(--muted); background: var(--surface); color: var(--text);
+  font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.insp-tile:hover { background: var(--surface-2); }
 .insp-tile .insp-n { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.insp-tile.t-red { border-left-color: var(--red); }
+.insp-tile.t-orange { border-left-color: var(--orange); }
+.insp-tile.t-green { border-left-color: var(--green); }
 .insp-tile.t-red .insp-n { color: var(--red); }
 .insp-tile.t-orange .insp-n { color: var(--orange); }
 .insp-tile.t-green .insp-n { color: var(--green); }
