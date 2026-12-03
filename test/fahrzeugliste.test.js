@@ -68,4 +68,17 @@ describe('Fahrzeugeigene Fehlercodeliste', () => {
   test('nach dem ersten Bauteil geht es nicht über gleichnamige Stecker weiter', () => {
     assert.deepEqual(traceSignal(db, M, { component: 'A43', connector: 'X2', pin: '15' }).parts.map((p) => p.bmk), ['Y86']);
   });
+
+  test('fehlt die Sicherungstabelle des Oberwagens, kommt sie mit Hinweis aus dem Modell-Plan', () => {
+    importSchematicIndex(db, { ...plan('schaltplan', 'U-102', 'Y86'),
+      pages: [...plan('schaltplan', 'U-102', 'Y86').pages, { page_no: 3, tags: [], pins: [], fuses: [
+        { fuse: 'F426', rating: '5A', text: 'SCHIEBEHOLM' }, { fuse: 'F427', rating: '5A', text: 'SCHIEBEHOLM' }] }] });
+    const own = plan('schaltplan-1053', 'U-110', 'Y87');
+    own.pages[0].tags.push({ tag: 'F426.F1', x: 1, y: 1, field: 'A1' });
+    importSchematicIndex(db, own);
+    const docs = documentsForVehicle(db, { number: '1053' }, [M]);
+    const c = errorCard(db, scope('1053')[0], docs.find((d) => d.document.startsWith('schaltplan')), { docs });
+    assert.deepEqual(c.fuses.map((f) => f.bmk), ['F426']);
+    assert.match(c.fuses[0].consumer, /am Kran prüfen/);
+  });
 });
