@@ -185,7 +185,7 @@ export async function mount(root, route, ctx) {
         ${analysisBlock(r)}
         ${canAssign ? html`<div class="rc-actions">
           ${r.analysis ? '' : html`<button class="btn" data-action="analyze" data-id="${r.id}" ${analysisBusy.has(r.id) ? 'disabled' : ''}>🔍 Fehleranalyse</button>`}
-          <button class="btn btn-primary" data-action="assign" data-id="${r.id}" data-nr="${r.number}">👷 Mechaniker zuordnen …</button>
+          <button class="btn btn-primary" data-action="assign" data-id="${r.id}" data-nr="${r.number}">📋 Auftrag anlegen …</button>
           ${r.open_orders.length ? html`
             <select data-attach-select="${r.id}" aria-label="Offener Auftrag für ${r.vehicle.number}">
               ${r.open_orders.map((o) => html`<option value="${o.id}">${o.number} (${labelOf(ORDER_STATUS, o.status)}${o.mechanic ? `, ${o.mechanic}` : ''})</option>`)}
@@ -243,33 +243,32 @@ export async function mount(root, route, ctx) {
     const { mechanics } = await api('/users/mechanics');
     const hasAnalysis = analysisCache.has(reportId) || Boolean(inboxReports.find((x) => x.id === reportId)?.analysis);
     const order = await formDialog({
-      title: `Meldung ${nr} zuordnen`,
-      okLabel: 'Auftrag anlegen und zuordnen',
+      title: `Auftrag aus Meldung ${nr} anlegen`,
+      okLabel: 'Auftrag anlegen',
       content: html`
         ${hasAnalysis ? '' : html`<p class="notice">Noch keine Fehleranalyse – sie kann auch später erstellt werden und geht dann mit dem Auftrag an den Mechaniker.</p>`}
-        <label class="field"><span>Mechaniker</span>
-          <select name="mechanic_id" required>
-            <option value="">– bitte wählen –</option>
+        <label class="field"><span>Mechaniker <small>(freiwillig)</small></span>
+          <select name="mechanic_id">
+            <option value="">– später im Auftragsboard zuordnen –</option>
             ${mechanics.map((m) => html`<option value="${m.id}">${m.display_name}${m.role === 'mechaniker' ? '' : ' (Werkstatt)'}</option>`)}
           </select></label>
         <div class="grid-2">
           <label class="field"><span>Geschätzte Reparaturdauer in Tagen</span><input name="duration_days" inputmode="decimal" maxlength="6" placeholder="z. B. 1 oder 0,5"></label>
           <label class="field"><span>bei Bedarf Stunden</span><input name="duration_hours" inputmode="decimal" maxlength="6" placeholder="z. B. 3"></label>
         </div>
-        <p class="small muted">Die Dauer ist freiwillig und lässt sich später im Auftrag ändern. Der Mechaniker bekommt eine Nachricht in den Posteingang (und per Telegram, falls verknüpft).</p>`,
+        <p class="small muted">Mechaniker und Dauer lassen sich später im Auftrag (Auftragsboard) eintragen. Ein zugeordneter Mechaniker bekommt eine Nachricht in den Posteingang (und per Telegram, falls verknüpft).</p>`,
       onSubmit: async (fd) => {
-        if (!fd.get('mechanic_id')) throw new Error('Bitte einen Mechaniker wählen.');
         const dec = (name) => {
           const s = String(fd.get(name) || '').trim().replace(',', '.');
           if (s && !(Number(s) > 0)) throw new Error('Bitte die Dauer als Zahl angeben, z. B. 1 oder 0,5.');
           return s ? Number(s) : null;
         };
-        const body = { mechanic_id: Number(fd.get('mechanic_id')), duration_days: dec('duration_days'), duration_hours: dec('duration_hours') };
+        const body = { mechanic_id: fd.get('mechanic_id') ? Number(fd.get('mechanic_id')) : null, duration_days: dec('duration_days'), duration_hours: dec('duration_hours') };
         return (await api(`/reports/${reportId}/order`, { method: 'POST', body })).order;
       },
     });
     if (!order) return;
-    toast(`Auftrag ${order.number} an ${order.mechanic?.name || 'Mechaniker'} zugeordnet.`, 'ok');
+    toast(order.mechanic ? `Auftrag ${order.number} angelegt und ${order.mechanic.name} zugeordnet.` : `Auftrag ${order.number} angelegt – Mechaniker im Auftragsboard zuordnen.`, 'ok');
     await refresh({ force: true });
     openOrder(order.id);
   }
