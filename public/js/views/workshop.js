@@ -275,11 +275,17 @@ export async function mount(root, route, ctx) {
   }
 
   function renderBoard({ columns, done_days: days }) {
-    setHtml(body, html`<div class="board">${ORDER_STATUS.map((s) => html`
+    // „Geplant“ ist kein eigener Status: offene Aufträge mit voraussichtlichem Reparaturtermin, nach Termin sortiert.
+    const cols = [
+      { key: 'offen', label: 'Offen', list: columns.offen.filter((o) => !o.planned_date) },
+      { key: 'geplant', label: 'Geplant', list: columns.offen.filter((o) => o.planned_date).sort((a, b) => a.planned_date.localeCompare(b.planned_date)) },
+      ...ORDER_STATUS.filter((s) => s.key !== 'offen').map((s) => ({ ...s, list: columns[s.key] })),
+    ];
+    setHtml(body, html`<div class="board">${cols.map((s) => html`
       <div class="board-col">
-        <h2>${s.label}${s.key === 'erledigt' ? html` <span class="muted small">(${days} Tage)</span>` : ''} <span class="badge">${columns[s.key].length}</span></h2>
+        <h2>${s.label}${s.key === 'erledigt' ? html` <span class="muted small">(${days} Tage)</span>` : ''} <span class="badge">${s.list.length}</span></h2>
         <div class="cards">
-          ${columns[s.key].length ? columns[s.key].map(orderCard) : html`<p class="muted small">–</p>`}
+          ${s.list.length ? s.list.map(orderCard) : html`<p class="muted small">–</p>`}
           ${s.key === 'erledigt' ? html`<a class="btn btn-sm" href="#/werkstatt/archiv">Ältere im Archiv suchen</a>` : ''}
         </div>
       </div>`)}</div>`);

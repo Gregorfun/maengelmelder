@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Router } from 'express';
 import { can, requirePerm } from '../auth.js';
 import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
-import { addOrderEvent, berlinDate, getVehicle, listReports, nowIso, touchOrder } from '../services.js';
+import { addOrderEvent, berlinDate, getVehicle, listOrders, listReports, nowIso, touchOrder } from '../services.js';
 import { HEADER_FIELDS, buildDispoPdf } from '../dispo-pdf.js';
 import { appLink } from '../telegram.js';
 import { notify } from '../notify.js';
@@ -288,7 +288,18 @@ export default function dispoRoutes({ db, config, logger }) {
       const { request_body: _b, report_ids: _r, request_note: _n, ...rest } = a;
       return { ...rest, period: periodLabel(a), ...details.get(a.request_id) };
     });
-    res.json({ month, from, to, appointments });
+    // Werkstatt-Termine: Aufträge mit voraussichtlichem Reparaturtermin. Steht der Termin schon als
+    // bestätigter Dispo-Termin im Kalender, erscheint der Auftrag nicht doppelt.
+    const shown = new Set(appointments.filter((a) => a.status === 'bestaetigt').flatMap((a) => a.orders.map((n) => `${n}|${a.start_date}`)));
+    const orders = listOrders(db, {
+      where: `o.status <> 'erledigt' AND o.planned_date BETWEEN ? AND ?`, params: [from, to], order: 'o.planned_date, o.id',
+    }).filter((o) => !shown.has(`${o.number}|${o.planned_date}`)).map((o) => ({
+      id: o.id, number: o.number, status: o.status, planned_date: o.planned_date,
+      vehicle_id: o.vehicle.id, vehicle_number: o.vehicle.number, vehicle_name: o.vehicle.name, vehicle_plate: o.vehicle.plate,
+      mechanic: o.mechanic?.name || null, readiness: o.readiness, report_count: o.report_count,
+      topic: o.areas.map((k) => labelOf(AREAS, k)).join(', '),
+    }));
+    res.json({ month, from, to, appointments, orders, can_open_orders: can(req.user, 'werkstatt_sehen') });
   });
 
   r.get('/:id', anyDispo, (req, res) => {

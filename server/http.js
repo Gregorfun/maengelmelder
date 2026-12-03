@@ -66,6 +66,15 @@ export function isoDate(value, label, { required = false } = {}) {
   return s;
 }
 
+/** Termin der Planung: gültiges Datum mit plausiblem Jahr (fängt Tippfehler wie 14.12.0002 ab). */
+export function planDate(value, label) {
+  const s = isoDate(value, label);
+  if (s && (s < '2020-01-01' || s > '2099-12-31')) {
+    throw new HttpError(400, `${label}: Bitte das Jahr vierstellig angeben (z. B. ${new Date().getFullYear()}).`);
+  }
+  return s;
+}
+
 export function password(value, label = 'Passwort') {
   if (typeof value !== 'string' || value.length < 8) {
     throw new HttpError(400, `${label} muss mindestens 8 Zeichen lang sein.`);

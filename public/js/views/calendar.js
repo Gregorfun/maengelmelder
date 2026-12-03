@@ -1,6 +1,7 @@
 // Kalender (Monatsansicht) der Reparaturtermine: Vorschläge der Dispo gestrichelt, bestätigte fest.
 // Route: #/kalender[/JJJJ-MM]
 import { api } from '../api.js';
+import { ORDER_STATUS, labelOf } from '../constants.js';
 import { fmtYmd, html, setHtml, todayYmd } from '../util.js';
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -33,11 +34,24 @@ function shift(month, n) {
   return ymd(d).slice(0, 7);
 }
 
-const STATUS = { vorschlag: 'Vorschlag der Dispo', bestaetigt: 'Bestätigt' };
+const STATUS = { vorschlag: 'Vorschlag der Dispo', bestaetigt: 'Bestätigt', auftrag: 'Werkstatt-Termin' };
 const READY = { nicht: 'Nicht einsatzbereit', eingeschraenkt: 'Eingeschränkt einsatzbereit' };
 
 /** Große Zusammenfassung (beim Überfahren mit der Maus / Fokus). */
 function popContent(a) {
+  if (a.kind === 'auftrag') {
+    return html`<div class="cal-pop-head">
+      <strong>${a.vehicle_number} – ${a.vehicle_name}</strong>${a.vehicle_plate ? html` <span class="muted">(${a.vehicle_plate})</span>` : ''}
+      <span class="badge cal-badge-auftrag">${STATUS.auftrag}</span>
+    </div>
+    <dl class="cal-pop-facts">
+      <dt>Termin</dt><dd>${a.period}</dd>
+      <dt>Auftrag</dt><dd>${a.number} · ${labelOf(ORDER_STATUS, a.order_status)}</dd>
+      <dt>Mechaniker</dt><dd>${a.mechanic || 'nicht zugewiesen'}</dd>
+      ${a.topic ? html`<dt>Thema</dt><dd>${a.topic}</dd>` : ''}
+      ${a.readiness && READY[a.readiness] ? html`<dt>Zustand</dt><dd class="ready-txt-${a.readiness}">${READY[a.readiness]}</dd>` : ''}
+    </dl>`;
+  }
   return html`<div class="cal-pop-head">
       <strong>${a.vehicle_number} – ${a.vehicle_name}</strong>${a.vehicle_plate ? html` <span class="muted">(${a.vehicle_plate})</span>` : ''}
       <span class="badge cal-badge-${a.status}">${STATUS[a.status] || a.status}</span>
@@ -106,10 +120,19 @@ export async function mount(root, route) {
       setHtml(root, html`<section class="page"><div class="card empty"><p>${e.message}</p></div></section>`);
       return;
     }
-    byId = new Map(data.appointments.map((a) => [String(a.id), a]));
+    // Werkstatt-Termine (Aufträge mit voraussichtlichem Reparaturtermin) stehen fest im Kalender, neben den Dispo-Terminen
+    const fallback = `#/kalender/${month}`;
+    const items = [
+      ...data.appointments.map((a) => ({ ...a, href: `#/dispo/${a.request_id}` })),
+      ...(data.orders || []).map((o) => ({
+        ...o, kind: 'auftrag', id: `o${o.id}`, status: 'auftrag', order_status: o.status, start_date: o.planned_date, end_date: o.planned_date,
+        start_time: null, period: fmtYmd(o.planned_date), href: data.can_open_orders ? `#/werkstatt/board/auftrag/${o.id}` : fallback,
+      })),
+    ].sort((x, y) => x.start_date.localeCompare(y.start_date));
+    byId = new Map(items.map((a) => [String(a.id), a]));
     const today = todayYmd();
     const byDay = new Map();
-    for (const a of data.appointments) {
+    for (const a of items) {
       for (let d = utc(a.start_date > from ? a.start_date : from); ymd(d) <= a.end_date && ymd(d) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
         const k = ymd(d);
         if (!byDay.has(k)) byDay.set(k, []);
@@ -125,26 +148,28 @@ export async function mount(root, route) {
           <a class="btn" href="#/kalender/${shift(month, 1)}" aria-label="Folgemonat">›</a>
           <a class="btn" href="#/dispo">Mängelberichte</a>
         </div></div>
-      <p class="small muted"><span class="cal-item cal-vorschlag legend">Vorschlag</span> <span class="cal-item cal-bestaetigt legend">Bestätigt</span></p>
+      <p class="small muted"><span class="cal-item cal-vorschlag legend">Vorschlag</span> <span class="cal-item cal-bestaetigt legend">Bestätigt</span> <span class="cal-item cal-auftrag legend">Werkstatt-Termin</span></p>
       <div class="cal" role="table" aria-label="Termine ${MONTHS[m - 1]} ${y}">
         <div class="cal-row cal-headrow" role="row">${DAYS.map((d) => html`<div role="columnheader">${d}</div>`)}</div>
         ${weeks.map((week) => html`<div class="cal-row" role="row">${week.map((day) => html`<div role="cell"
           class="cal-day ${day.slice(0, 7) !== month ? 'other' : ''} ${day === today ? 'today' : ''}">
           <div class="cal-date">${Number(day.slice(8))}.</div>
           ${(byDay.get(day) || []).map((a) => html`<a class="cal-item cal-${a.status}${a.readiness === 'nicht' ? ' cal-urgent' : ''}"
-            href="#/dispo/${a.request_id}" data-appt="${a.id}" aria-describedby="cal-pop"
+            href="${a.href}" data-appt="${a.id}" aria-describedby="cal-pop"
             aria-label="${a.vehicle_number} ${a.vehicle_name}, ${a.topic}, ${a.period}">
             <span class="cal-line1">${a.start_time && a.start_date === day ? html`<span class="cal-time">${a.start_time}</span> ` : ''}<b>${a.vehicle_number}</b><span class="cal-veh"> ${a.vehicle_name}</span></span>
             ${a.topic ? html`<span class="cal-topic">${a.topic}</span>` : ''}</a>`)}
         </div>`)}</div>`)}
       </div>
-      ${data.appointments.length ? html`<h2 class="cal-list-head">Termine im Überblick</h2>
-        <ul class="cal-list">${data.appointments.filter((a) => a.end_date >= `${month}-01` && a.start_date <= `${month}-31`).map((a) => html`<li class="cal-list-item cal-${a.status}">
-          <a href="#/dispo/${a.request_id}">
+      ${items.length ? html`<h2 class="cal-list-head">Termine im Überblick</h2>
+        <ul class="cal-list">${items.filter((a) => a.end_date >= `${month}-01` && a.start_date <= `${month}-31`).map((a) => html`<li class="cal-list-item cal-${a.status}">
+          <a href="${a.href}">
             <span class="cal-list-date">${fmtYmd(a.start_date)}${a.end_date !== a.start_date ? html` – ${fmtYmd(a.end_date)}` : ''}${a.start_time ? html`<br><small>${a.start_time} Uhr</small>` : ''}</span>
             <span class="cal-list-main"><strong>${a.vehicle_number} – ${a.vehicle_name}</strong>
               <span>${a.topic || '–'}</span>
-              <small class="muted">#${a.request_id}${a.orders.length ? ` · ${a.orders.join(', ')}` : ''} · ${a.duration} · ${STATUS[a.status] || a.status}</small></span>
+              <small class="muted">${a.kind === 'auftrag'
+    ? `${a.number} · ${labelOf(ORDER_STATUS, a.order_status)} · ${a.mechanic || 'nicht zugewiesen'} · ${STATUS.auftrag}`
+    : `#${a.request_id}${a.orders.length ? ` · ${a.orders.join(', ')}` : ''} · ${a.duration} · ${STATUS[a.status] || a.status}`}</small></span>
           </a></li>`)}</ul>`
     : html`<p class="muted">Keine Termine in diesem Zeitraum.</p>`}
     </section>`);

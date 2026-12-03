@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { can, requirePerm } from '../auth.js';
-import { HttpError, id, isoDate, notFound, number, oneOf, text } from '../http.js';
+import { HttpError, id, isoDate, notFound, number, oneOf, planDate, text } from '../http.js';
 import {
   addOrderEvent, berlinDate, getMechanic, getOrder, getOrderDetail, getOrderRow, likePattern, listOrders, nowIso,
   touchOrder,
@@ -166,7 +166,7 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
         }
       }
       if (b.planned_date !== undefined) {
-        const planned = b.planned_date === null || b.planned_date === '' ? null : isoDate(b.planned_date, 'Termin');
+        const planned = b.planned_date === null || b.planned_date === '' ? null : planDate(b.planned_date, 'Termin');
         if (planned !== order.planned_date) {
           db.prepare('UPDATE orders SET planned_date = ? WHERE id = ?').run(planned, orderId);
           const [y, m, d] = (planned || '').split('-');

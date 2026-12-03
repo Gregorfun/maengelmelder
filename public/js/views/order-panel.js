@@ -86,8 +86,8 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
                 ? html`<option value="${order.mechanic.id}" selected>${order.mechanic.name} (inaktiv)</option>` : ''}
             </select>
           </label>` : html`<dl class="kv"><dt>Mechaniker</dt><dd>${order.mechanic?.name || '– nicht zugewiesen –'}</dd></dl>`}
-          ${order.can_plan ? html`<label class="field"><span>Voraussichtlicher Reparaturtermin <small>(sehen die Fahrer)</small></span>
-            <input type="date" data-panel="planned" value="${order.planned_date || ''}" ${done ? html`disabled` : ''}>
+          ${order.can_plan ? html`<label class="field"><span>Voraussichtlicher Reparaturtermin <small>(sehen die Fahrer, steht im Kalender)</small></span>
+            <input type="date" data-panel="planned" min="2020-01-01" max="2099-12-31" value="${order.planned_date || ''}" ${done ? html`disabled` : ''}>
           </label>` : html`<dl class="kv"><dt>Termin</dt><dd>${order.planned_date ? fmtYmd(order.planned_date) : '–'}</dd></dl>`}
         </section>
 
@@ -166,7 +166,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
               <textarea name="final_report" rows="5" maxlength="10000" placeholder="Was wurde gemacht? Ergebnis, Prüfungen, Hinweise …">${reportText}</textarea></label>
             ${order.error_help?.length ? findingsForm(order.error_help, findingsDraft, order.materials) : ''}
             <div class="row">
-              <button class="btn" data-panel="save-report">Entwurf speichern</button>
+              <button class="btn" data-panel="save-report" title="Speichert nur den Text des Abschlussberichts. Status, Mechaniker und Termin werden oben sofort beim Ändern gespeichert.">Bericht zwischenspeichern</button>
               <button class="btn btn-primary" data-panel="complete">✅ Auftrag abschließen</button>
             </div>`}
         </section>
@@ -297,7 +297,7 @@ ${textValue}` : textValue;
       }
     } else if (a === 'save-report') {
       const value = $('textarea[name=final_report]', panel).value;
-      if (await run(() => patch({ final_report: value }), 'Entwurf gespeichert.')) draft = null;
+      if (await run(() => patch({ final_report: value }), 'Bericht zwischengespeichert.')) draft = null;
     } else if (a === 'complete') {
       const value = $('textarea[name=final_report]', panel).value.trim();
       if (value.length < 3) {
