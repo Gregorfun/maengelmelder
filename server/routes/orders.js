@@ -77,6 +77,11 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
   }
 
   // Auftragsboard: alle offenen + in den letzten 30 Tagen erledigte
+  // Liegt für das Fahrzeug schon ein aktiver Mängelbericht bei der Dispo? (Kennzeichnung im Board und im Auftrag)
+  const activeDispo = (vehicleId) => db.prepare(`
+    SELECT id, status, created_at FROM dispo_requests
+    WHERE vehicle_id = ? AND status IN ('offen','terminiert') ORDER BY id DESC LIMIT 1`).get(vehicleId) ?? null;
+
   r.get('/board', workshop, (req, res) => {
     const cutoff = new Date(Date.now() - DONE_DAYS * 24 * 3600 * 1000).toISOString();
     const orders = listOrders(db, {
@@ -88,7 +93,10 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
               o.created_at ASC`,
     });
     const columns = Object.fromEntries(ORDER_STATUS.map((s) => [s.key, []]));
-    for (const o of orders) columns[o.status].push(o);
+    for (const o of orders) {
+      if (o.status !== 'erledigt') o.dispo = activeDispo(o.vehicle.id);
+      columns[o.status].push(o);
+    }
     res.json({ columns, done_days: DONE_DAYS, can_dispo: can(req.user, 'dispo_werkstatt') });
   });
 
@@ -130,6 +138,7 @@ export default function orderRoutes({ db, config, aiClient, logger = console }) 
     order.can_assign = can(req.user, 'zuordnen');
     order.can_plan = can(req.user, 'werkstatt_bearbeiten');
     order.can_dispo = can(req.user, 'dispo_werkstatt');
+    order.dispo = order.status === 'erledigt' ? null : activeDispo(order.vehicle.id);
     order.can_work = mayWork(req.user, row);
     // Reparaturhilfe zu den Fehlercodes in den Meldungen und beim Abschluss erfasste Erfahrung
     order.error_help = errorCardsForOrder(db, orderId);

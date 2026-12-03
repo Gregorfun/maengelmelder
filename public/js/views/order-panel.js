@@ -54,7 +54,7 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
       <div class="panel-head">
         <h2>${order.number} ${orderStatusBadge(order.status)}</h2>
         <a class="btn btn-sm" href="#/fahrzeug/${order.vehicle.id}/uebersicht" data-panel="file" title="Fahrzeugakte: Historie, Schaltplan, Fehlercodes, Handbücher">📁 Fahrzeugakte</a>
-        ${order.can_dispo && !done ? html`<a class="btn btn-sm" href="#/dispo/neu/${order.vehicle.id}" title="Mängelbericht mit allen offenen Meldungen des Fahrzeugs an die Dispo übergeben">📝 An Dispo</a>` : ''}
+        ${order.can_dispo && !done ? html`<a class="btn btn-sm" href="#/dispo/neu/${order.vehicle.id}" title="${order.dispo ? 'Neuen Stand als weiteren Mängelbericht an die Dispo übergeben' : 'Mängelbericht mit allen offenen Meldungen des Fahrzeugs an die Dispo übergeben'}">📝 ${order.dispo ? 'Dispo-Update' : 'An Dispo'}</a>` : ''}
         <a class="btn btn-sm" href="/druck/auftrag/${order.id}" target="_blank" rel="noopener">🖨️ Drucken</a>
         <button class="icon-btn" data-panel="close" aria-label="Schließen">×</button>
       </div>
@@ -67,6 +67,8 @@ export async function openOrderPanel(panel, backdrop, orderId, { user, config = 
             ${order.vehicle.location ? html`<dt>Standort</dt><dd>${order.vehicle.location}</dd>` : ''}
             <dt>Dringlichkeit</dt><dd>${order.readiness ? readinessBadge(order.readiness) : '–'}</dd>
             <dt>Angelegt</dt><dd>${fmtDateTime(order.created_at)} von ${order.created_by}</dd>
+            ${order.dispo ? html`<dt>Dispo</dt><dd><a class="badge badge-green" href="#/dispo/${order.dispo.id}">✓ ${order.dispo.status === 'terminiert' ? 'Termin bestätigt' : 'Bericht gesendet'}</a>
+              <span class="muted small">Bericht #${order.dispo.id} vom ${fmtDateTime(order.dispo.created_at)}</span></dd>` : ''}
             ${done ? html`<dt>Abgeschlossen</dt><dd>${fmtDateTime(order.completed_at)} von ${order.completed_by}</dd>` : ''}
           </dl>
         </section>

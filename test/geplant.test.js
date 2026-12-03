@@ -102,3 +102,16 @@ test('Dauer gleich beim Anlegen des Auftrags', async () => {
   assert.equal(ord.data.order.duration_days, 0.5);
   assert.equal(ord.data.order.duration_hours, null);
 });
+
+test('Board und Auftrag zeigen, dass schon ein Bericht bei der Dispo liegt', async () => {
+  const vid = db.prepare('SELECT id FROM vehicles LIMIT 1').pluck().get();
+  const before = (await req('wl', 'GET', '/api/orders/board')).data.columns.offen;
+  assert.ok(before.length && before.every((o) => o.dispo === null));
+  const sent = await req('wl', 'POST', '/api/dispo', { vehicle_id: vid, body: '1. Reifen abgefahren', duration_days: 1 });
+  assert.equal(sent.status, 201);
+  const after = (await req('wl', 'GET', '/api/orders/board')).data.columns.offen;
+  assert.ok(after.every((o) => o.dispo && o.dispo.id === sent.data.request.id && o.dispo.status === 'offen'));
+  assert.equal((await req('wl', 'GET', `/api/orders/${orderId}`)).data.order.dispo.id, sent.data.request.id);
+  await req('wl', 'POST', `/api/dispo/${sent.data.request.id}/status`, { status: 'zurueckgezogen' });
+  assert.equal((await req('wl', 'GET', `/api/orders/${orderId}`)).data.order.dispo, null);
+});

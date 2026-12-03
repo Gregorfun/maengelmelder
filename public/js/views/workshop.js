@@ -6,7 +6,7 @@ import {
 } from '../components.js';
 import { confirmDialog, formDialog, promptDialog } from '../dialog.js';
 import {
-  $, $$, debounce, fmtAgo, fmtDateTime, fmtNum, fmtTime, fmtDuration, fmtYmd, html, setHtml, store, toast,
+  $, $$, debounce, fmtAgo, fmtDate, fmtDateTime, fmtNum, fmtTime, fmtDuration, fmtYmd, html, setHtml, store, toast,
 } from '../util.js';
 import { openOrderPanel } from './order-panel.js';
 import { renderTraining } from './training.js';
@@ -286,9 +286,12 @@ export async function mount(root, route, ctx) {
 
   function renderBoard({ columns, done_days: days, can_dispo: canDispo }) {
     // Offene Aufträge: Mängelbericht direkt aus dem Board an die Dispo übergeben
-    const card = (o) => (canDispo && o.status !== 'erledigt'
-      ? html`<div class="order-wrap">${orderCard(o)}<a class="btn btn-sm" href="#/dispo/neu/${o.vehicle.id}"
-          title="Mängelbericht mit allen offenen Meldungen von ${o.vehicle.number} an die Dispo übergeben">📝 An Dispo</a></div>`
+    // Liegt schon ein Bericht bei der Dispo, steht das an der Karte – ein weiterer Bericht ist dann ein Update.
+    const sent = (o) => (o.dispo ? html`<a class="badge badge-green" href="#/dispo/${o.dispo.id}"
+      title="Bericht #${o.dispo.id} liegt seit ${fmtDateTime(o.dispo.created_at)} bei der Dispo – anzeigen">✓ ${o.dispo.status === 'terminiert' ? 'Dispo: Termin bestätigt' : `An Dispo gesendet ${fmtDate(o.dispo.created_at)}`}</a>` : '');
+    const card = (o) => (o.status !== 'erledigt' && (canDispo || o.dispo)
+      ? html`<div class="order-wrap">${orderCard(o)}<div class="order-foot">${sent(o)}${canDispo ? html`<a class="btn btn-sm" href="#/dispo/neu/${o.vehicle.id}"
+          title="${o.dispo ? 'Neuen Stand als weiteren Mängelbericht an die Dispo übergeben' : `Mängelbericht mit allen offenen Meldungen von ${o.vehicle.number} an die Dispo übergeben`}">📝 ${o.dispo ? 'Dispo-Update' : 'An Dispo'}</a>` : ''}</div></div>`
       : orderCard(o));
     // „Geplant“ ist kein eigener Status: offene Aufträge mit voraussichtlichem Reparaturtermin, nach Termin sortiert.
     const cols = [

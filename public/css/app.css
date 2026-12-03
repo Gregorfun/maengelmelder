@@ -367,7 +367,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 }
 .order-card:hover { border-color: var(--primary); }
 .order-wrap { display: grid; gap: .3rem; }
-.order-wrap > .btn { justify-self: end; }
+.order-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem; }
+.order-foot .badge { margin-right: auto; text-decoration: none; }
 .order-card.r-nicht { border-left-color: var(--red); }
 .order-card.r-eingeschraenkt { border-left-color: var(--orange); }
 .order-card.r-kann_warten { border-left-color: var(--green); }
