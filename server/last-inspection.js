@@ -74,7 +74,7 @@ export function lastInspection(db, fileKey) {
   const rows = db.prepare(`SELECT id, date, description, description_html, mileage_km, operating_hours
     FROM legacy_repairs WHERE vehicle_number = ? ORDER BY date DESC, id DESC`).iterate(fileKey);
   for (const row of rows) {
-    const text = row.description || String(row.description_html ?? '').replace(/<[^>]+>/g, ' ');
+    const text = textOf(row);
     if (isInspectionText(text)) {
       const h = hoursFromText(text);
       const known = [h.uw, h.ow, h.total];
@@ -102,31 +102,71 @@ export function inspectionInterval(vehicle) {
   return short ? { months: 6, hours: 500 } : { months: 12, hours: 1000 };
 }
 
-function addMonths(ymd, months) {
-  const [y, m, d] = ymd.split('-').map(Number);
-  const first = new Date(Date.UTC(y, m - 1 + months, 1));
-  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  first.setUTCDate(Math.min(d, last));
-  return first.toISOString().slice(0, 10);
-}
+const textOf = (row) => row.description || String(row.description_html ?? '').replace(/<[^>]+>/g, ' ');
 
 /**
- * Fälligkeit der nächsten Inspektion aus der letzten: Datum + Intervall, Stundenstände + Intervall.
- * @param {string} today  heutiges Datum (JJJJ-MM-TT)
+ * Aktuelle Stundenstände seit der letzten Inspektion: aus den Mängelmeldungen (Feld Betriebsstunden)
+ * und den späteren Einträgen der Reparaturhistorie (Stundenfeld oder Text). Eine Angabe ohne Kürzel
+ * gehört zu dem Zähler (UW/OW), dessen Stand bei der Inspektion sie als höchsten erreicht hat.
+ * @returns {Record<string, {value:number, date:string}>}  Schlüssel: hours | uw | ow
  */
-export function nextInspection(last, vehicle, today) {
+export function currentHours(db, vehicle, last) {
+  const out = {};
+  if (!last || !/^\d{4}-\d{2}-\d{2}$/.test(last.date ?? '')) return out;
+  const base = { hours: last.operating_hours, uw: last.hours_uw, ow: last.hours_ow };
+  const keys = Object.keys(base).filter((k) => base[k] != null).sort((a, b) => base[b] - base[a]);
+  const put = (key, value, date) => {
+    if (base[key] == null || value < base[key] || value > base[key] + 20000) return;
+    if (!out[key] || value > out[key].value) out[key] = { value, date };
+  };
+  const loose = (value, date) => {
+    if (value == null) return;
+    const key = keys.find((k) => value >= base[k]);
+    if (key) put(key, value, date);
+  };
+  for (const r of db.prepare(`SELECT operating_hours, substr(created_at, 1, 10) AS date FROM reports
+    WHERE vehicle_id = ? AND operating_hours IS NOT NULL AND status <> 'abgelehnt' AND substr(created_at, 1, 10) >= ?`).all(vehicle.id, last.date)) {
+    loose(r.operating_hours, r.date);
+  }
+  for (const r of db.prepare(`SELECT date, description, description_html, operating_hours FROM legacy_repairs
+    WHERE vehicle_number = ? AND date >= ? AND id <> ?`).all(vehicle.file_key ?? vehicle.number, last.date, last.id)) {
+    const h = hoursFromText(textOf(r));
+    if (h.uw != null) put('uw', h.uw, r.date);
+    if (h.ow != null) put('ow', h.ow, r.date);
+    const plain = r.operating_hours ?? h.hours;
+    if (![h.uw, h.ow, h.total].includes(plain)) loose(plain, r.date);
+  }
+  return out;
+}
+
+const HOUR_LABEL = { hours: '', uw: 'UW', ow: 'OW' };
+
+/**
+ * Fälligkeit der nächsten Inspektion aus der letzten. Beim Datum zählt der Monat; bei den Stunden der
+ * Stand der Inspektion + Intervall, verglichen mit dem zuletzt gemeldeten Stand.
+ * @param {string} today  heutiges Datum (JJJJ-MM-TT)
+ * @param {Record<string, {value:number, date:string}>} current  aus currentHours()
+ */
+export function nextInspection(last, vehicle, today, current = {}) {
   if (!last) return null;
   const iv = inspectionInterval(vehicle);
-  const plus = (h) => (h == null ? null : h + iv.hours);
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(last.date ?? '');
-  const due = valid ? addMonths(last.date, iv.months) : null;
-  return {
-    interval_months: iv.months,
-    interval_hours: iv.hours,
-    due_date: due,
-    days: due ? Math.round((Date.parse(due) - Date.parse(today)) / 86400000) : null,
-    due_hours: plus(last.operating_hours),
-    due_hours_uw: plus(last.hours_uw),
-    due_hours_ow: plus(last.hours_ow),
-  };
+  let dueMonth = null;
+  let months = null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(last.date ?? '')) {
+    const [y, m] = last.date.split('-').map(Number);
+    const idx = y * 12 + (m - 1) + iv.months;
+    dueMonth = `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`;
+    months = idx - (Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1);
+  }
+  const base = { hours: last.operating_hours, uw: last.hours_uw, ow: last.hours_ow };
+  const hours = Object.keys(base).filter((k) => base[k] != null).map((k) => {
+    const due = base[k] + iv.hours;
+    const cur = current[k] ?? null;
+    return {
+      key: k, label: HOUR_LABEL[k], due,
+      current: cur?.value ?? null, current_date: cur?.date ?? null,
+      remaining: cur ? due - cur.value : null,
+    };
+  });
+  return { interval_months: iv.months, interval_hours: iv.hours, due_month: dueMonth, months, hours };
 }

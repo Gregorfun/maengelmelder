@@ -156,10 +156,13 @@ async function mountFile(root, route, ctx, vehicleId) {
     const liHours = li ? [['Betriebsstunden', li.operating_hours], ['Betriebsstunden UW', li.hours_uw],
       ['Betriebsstunden OW', li.hours_ow], ['Betriebsstunden gesamt', li.hours_total]].filter(([, value]) => value != null) : [];
     const nx = li?.next;
-    const nxHours = nx ? [['', nx.due_hours], ['UW ', nx.due_hours_uw], ['OW ', nx.due_hours_ow]].filter(([, value]) => value != null) : [];
-    const nextBadge = (days) => (days < 0
-      ? html`<span class="badge badge-red">seit ${-days} ${days === -1 ? 'Tag' : 'Tagen'} überfällig</span>`
-      : html`<span class="badge badge-${days <= 30 ? 'orange' : 'green'}">${days === 0 ? 'heute' : `in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`}</span>`);
+    const monthName = (ym) => new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(`${ym}-15T12:00:00`));
+    const monthBadge = (m) => (m < 0
+      ? html`<span class="badge badge-red">seit ${-m} ${m === -1 ? 'Monat' : 'Monaten'} überfällig</span>`
+      : html`<span class="badge badge-${m <= 1 ? 'orange' : 'green'}">${m === 0 ? 'diesen Monat' : m === 1 ? 'nächsten Monat' : `in ${m} Monaten`}</span>`);
+    const hoursBadge = (h) => (h.remaining === null ? ''
+      : h.remaining <= 0 ? html`<span class="badge badge-red">${h.remaining === 0 ? 'jetzt fällig' : `${fmtNum(-h.remaining)} h überfällig`}</span>`
+        : html`<span class="badge badge-${h.remaining <= nx.interval_hours / 10 ? 'orange' : 'green'}">noch ${fmtNum(h.remaining)} h</span>`);
     const obCard = ob && !ob.completed
       ? html`<div class="card insp-alert ob-alert"><strong>📥 Unterlagen unvollständig:</strong> ${ob.done} von ${ob.total} Pflicht-Unterlagen eingelesen${ob.busy ? ' (Aufbereitung läuft)' : ''}.
           ${mayOnboard ? html`<a href="#/einlesen/${x.id}">Unterlagen nachreichen</a>` : ''}</div>`
@@ -187,8 +190,9 @@ async function mountFile(root, route, ctx, vehicleId) {
           <dt>Kilometer</dt><dd>${li.mileage_km != null ? `${fmtNum(li.mileage_km)} km` : '–'}</dd>
           ${liHours.length ? liHours.map(([label, value]) => html`<dt>${label}</dt><dd>${fmtNum(value)} h</dd>`)
             : html`<dt>Betriebsstunden</dt><dd>–</dd>`}
-          ${nx ? html`<dt>Nächste fällig</dt><dd>${nx.due_date ? html`${fmtYmd(nx.due_date)} ${nextBadge(nx.days)}` : '–'}
-            ${nxHours.length ? html`<div class="small muted">oder bei ${nxHours.map(([label, value]) => `${label}${fmtNum(value)} h`).join(' / ')}</div>` : ''}
+          ${nx ? html`<dt>Nächste fällig</dt><dd>${nx.due_month ? html`${monthName(nx.due_month)} ${monthBadge(nx.months)}` : '–'}
+            ${nx.hours.map((h) => html`<div class="small">oder bei ${h.label ? `${h.label} ` : ''}${fmtNum(h.due)} h ${hoursBadge(h)}
+              ${h.current !== null ? html`<span class="muted">Stand ${fmtNum(h.current)} h am ${fmtYmd(h.current_date)}</span>` : html`<span class="muted">kein neuerer Stand gemeldet</span>`}</div>`)}
             <div class="small muted">${nx.interval_months === 6 ? 'halbjährlich' : 'jährlich'} oder alle ${fmtNum(nx.interval_hours)} h</div></dd>` : ''}
         </dl>
         <p class="small muted">Aus der Reparaturhistorie. <a href="#/fahrzeug/${x.id}/historie">Eintrag ansehen</a></p>`

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { openDb } from '../server/db.js';
-import { hoursFromText, inspectionInterval, isInspectionText, lastInspection, nextInspection } from '../server/last-inspection.js';
+import { currentHours, hoursFromText, inspectionInterval, isInspectionText, lastInspection, nextInspection } from '../server/last-inspection.js';
 
 let dir; let db;
 before(() => {
@@ -94,19 +94,43 @@ test('Intervall: jährlich/1000 h, halbjährlich/500 h bei 174, 020 und AC-Krane
   assert.deepEqual(inspectionInterval({ number: '337', name: 'Mercedes-Benz SZM Actros', type: 'lkw' }), { months: 12, hours: 1000 });
 });
 
-test('Nächste Inspektion: Datum, Resttage und Stundenstände', () => {
+test('Nächste Inspektion: fällig im Monat, Stunden mit gemeldetem Stand', () => {
   const ltm = { number: '1030', name: 'Liebherr LTM 1090-4.2', type: 'kran' };
   const last = { date: '2026-09-25', operating_hours: null, hours_uw: 2744, hours_ow: 5273 };
-  const n = nextInspection(last, ltm, '2026-12-04');
-  assert.equal(n.due_date, '2027-09-25');
-  assert.equal(n.days, 295);
-  assert.equal(n.due_hours_uw, 3744);
-  assert.equal(n.due_hours_ow, 6273);
-  assert.equal(n.due_hours, null);
-  const ac = nextInspection({ date: '2026-05-07', operating_hours: 19443, hours_uw: null, hours_ow: null }, { number: '194', name: 'Tadano/Demag AC 30', type: 'kran' }, '2026-12-04');
-  assert.equal(ac.due_date, '2026-11-07');
-  assert.equal(ac.days, -27);
-  assert.equal(ac.due_hours, 19943);
-  assert.equal(nextInspection({ date: '2026-08-31', operating_hours: null, hours_uw: null, hours_ow: null }, { number: '174', name: 'Spierings AT 6', type: 'kran' }, '2026-12-04').due_date, '2027-02-28');
+  const n = nextInspection(last, ltm, '2026-12-04', { uw: { value: 2776, date: '2026-10-31' } });
+  assert.equal(n.due_month, '2027-09');
+  assert.equal(n.months, 9);
+  assert.deepEqual(n.hours, [
+    { key: 'uw', label: 'UW', due: 3744, current: 2776, current_date: '2026-10-31', remaining: 968 },
+    { key: 'ow', label: 'OW', due: 6273, current: null, current_date: null, remaining: null },
+  ]);
+  const ac = nextInspection({ date: '2026-05-07', operating_hours: 19443, hours_uw: null, hours_ow: null }, { number: '194', name: 'Tadano/Demag AC 30', type: 'kran' }, '2026-12-04', { hours: { value: 20010, date: '2026-12-01' } });
+  assert.equal(ac.due_month, '2026-11');
+  assert.equal(ac.months, -1);
+  assert.equal(ac.hours[0].remaining, -67);
+  assert.equal(nextInspection({ date: '2026-08-31' }, { number: '174', name: 'Spierings AT 6', type: 'kran' }, '2026-12-04').due_month, '2027-02');
   assert.equal(nextInspection(null, ltm, '2026-12-04'), null);
+});
+
+test('Aktueller Stundenstand aus Meldungen und Reparaturberichten', () => {
+  const now = '2026-11-20T08:00:00.000Z';
+  const uid = db.prepare(`INSERT INTO users (username, display_name, role, password_hash, created_at, updated_at) VALUES ('t', 'T', 'fahrer', 'x', ?, ?)`).run(now, now).lastInsertRowid;
+  const vid = db.prepare(`INSERT INTO vehicles (number, name, plate, type, active, created_at, updated_at) VALUES ('1036', 'Liebherr LTM 1090-4.2', '', 'kran', 1, ?, ?)`).run(now, now).lastInsertRowid;
+  const v = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vid);
+  const rep = db.prepare('INSERT INTO legacy_repairs (vehicle_number, date, description, mileage_km, operating_hours) VALUES (?, ?, ?, ?, ?)');
+  rep.run('1036', '2026-07-15', '1000 h Insp. # 1036 Km: 22395 Bh O.W: 2024 Bh U.W: 1229 Datum: 15.07.2026 Arbeiten | Erneuern', 22395, null);
+  rep.run('1036', '2026-06-01', 'vorher: 1100h OW: 1900h - Lampe ern.', null, null);
+  rep.run('1036', '2026-09-10', '10.09.2026 23780Km/ 1291h OW: 2148h -Entnahmemodul erneuert', 23780, null);
+  const addReport = (number, hours, at, status = 'neu') => db.prepare(`INSERT INTO reports (number, vehicle_id, reporter_id, readiness, description, operating_hours, status, created_at, updated_at)
+    VALUES (?, ?, ?, 'kann_warten', 'x', ?, ?, ?, ?)`).run(number, vid, uid, hours, status, at, at);
+  addReport(9001, 2300, '2026-11-20T08:00:00.000Z');          // ohne Kürzel, über dem OW-Stand → OW
+  addReport(9002, 1350, '2026-11-25T08:00:00.000Z');          // zwischen UW und OW → UW
+  addReport(9003, 900, '2026-11-26T08:00:00.000Z');           // unter beiden Ständen → unbrauchbar
+  addReport(9004, 9000, '2026-11-27T08:00:00.000Z', 'abgelehnt');
+  const last = lastInspection(db, '1036');
+  assert.equal(last.date, '2026-07-15');
+  const cur = currentHours(db, v, last);
+  assert.deepEqual(cur, { uw: { value: 1350, date: '2026-11-25' }, ow: { value: 2300, date: '2026-11-20' } });
+  const n = nextInspection(last, v, '2026-12-04', cur);
+  assert.deepEqual(n.hours.map((h) => [h.key, h.due, h.remaining]), [['uw', 2229, 879], ['ow', 3024, 724]]);
 });
