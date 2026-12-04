@@ -30,6 +30,17 @@ test('Texterkennung', () => {
   assert.equal(isInspectionText('Bei der nächsten Inspektion Bremsbeläge erneuern'), false);
   assert.equal(isInspectionText('Lager wartungsfrei'), false);
   assert.equal(isInspectionText('Kundenservicemobil gerufen'), false);
+  // Abkürzung und Stundenintervalle
+  assert.equal(isInspectionText('Insp. PKW ID.:754 | KM:224877'), true);
+  assert.equal(isInspectionText('1000std. insp. und rep. in NL Duisburg'), true);
+  assert.equal(isInspectionText('111573Km. 6031Bh. 500 h Unterwagen | Erneuert'), true);
+  assert.equal(isInspectionText('7722h 1000 h Oberwagen | Erneuert'), true);
+  assert.equal(isInspectionText('21.-22.08.2015 500h -Motoröl und Filter gewechselt'), true);
+  assert.equal(isInspectionText('45711 Km 5565 h -Motoröl & Filter gewechselt'), false);
+  assert.equal(isInspectionText('75 574 Km U.W. 9 500 h -Reifen gew.'), false);
+  assert.equal(isInspectionText('UW 16000h -3fachpumpe erneuert'), false);
+  assert.equal(isInspectionText('Nächste 500h Insp. 7700h'), false);
+  assert.equal(isInspectionText('Ventile inspiziert'), false);
 });
 
 test('jüngste Inspektion mit Datum, Kilometern und Betriebsstunden', () => {

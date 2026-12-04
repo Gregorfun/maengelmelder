@@ -1,8 +1,16 @@
 // Letzte Inspektion eines Fahrzeugs: jüngster Eintrag der Reparaturhistorie, dessen Text eine
-// Inspektion, einen Service oder eine Wartung nennt. Hinweise auf eine künftige Inspektion
-// ("bei der nächsten Inspektion …") zählen nicht.
-const FUTURE = /n(?:ä|ae)chste[nrm]?\s+(?:inspektion|service|wartung)/gi;
-const WORD = /inspektion|wartung(?!sfrei)|(?<![a-zäöüß])(?:öl|motor)?service(?![a-zäöüß])/i;
+// Inspektion ("Inspektion", "Insp."), ein Stundenintervall ("500 h", "1000h", "1000std."), einen
+// Service oder eine Wartung nennt. Hinweise auf eine künftige Inspektion ("bei der nächsten
+// Inspektion …", "Nächste 500h Insp.") zählen nicht. Zählerstände wie "5565 h" oder "9 500 h"
+// sind kein Intervall.
+const FUTURE = /n(?:ä|ae)chste[nrm]?\s+(?:\d+\s*-?\s*(?:h|std)\.?\s*)?(?:inspektion|insp(?![a-zäöüß])\.?|service|wartung)/gi;
+const WORD = new RegExp([
+  'inspektion',
+  'insp(?![a-zäöüß])',
+  'wartung(?!sfrei)',
+  '(?<![a-zäöüß])(?:öl|motor)?service(?![a-zäöüß])',
+  String.raw`(?<![\d.,])(?<!(?<!\d)\d{1,2}\s)(?:500|1000)\s*-?\s*(?:h|std)(?![a-zäöüß])`,
+].join('|'), 'i');
 
 export function isInspectionText(text) {
   return WORD.test(String(text ?? '').replace(FUTURE, ' '));
