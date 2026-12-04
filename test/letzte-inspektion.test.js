@@ -87,12 +87,14 @@ test('Stunden aus dem Text ergänzen das leere Stundenfeld', () => {
 });
 
 test('Intervall: jährlich/1000 h, halbjährlich/500 h bei 174, 020 und AC-Kranen', () => {
-  assert.deepEqual(inspectionInterval({ number: '1030', name: 'Liebherr LTM 1090-4.2', type: 'kran' }), { months: 12, hours: 1000 });
-  assert.deepEqual(inspectionInterval({ number: '174', name: 'Spierings AT 6', type: 'kran' }), { months: 6, hours: 500 });
-  assert.deepEqual(inspectionInterval({ number: '020', name: 'Grove GMK 3060 L', type: 'kran' }), { months: 6, hours: 500 });
-  assert.deepEqual(inspectionInterval({ number: '126', name: 'x', type: 'kran' }), { months: 6, hours: 500 });
-  assert.deepEqual(inspectionInterval({ number: '194', name: 'Tadano/Demag AC 30', type: 'kran' }), { months: 6, hours: 500 });
-  assert.deepEqual(inspectionInterval({ number: '337', name: 'Mercedes-Benz SZM Actros', type: 'lkw' }), { months: 12, hours: 1000 });
+  assert.deepEqual(inspectionInterval({ number: '1030', name: 'Liebherr LTM 1090-4.2', type: 'kran' }), { months: 12, hours: 1000, km: null });
+  assert.deepEqual(inspectionInterval({ number: '174', name: 'Spierings AT 6', type: 'kran' }), { months: 6, hours: 500, km: null });
+  assert.deepEqual(inspectionInterval({ number: '020', name: 'Grove GMK 3060 L', type: 'kran' }), { months: 6, hours: 500, km: null });
+  assert.deepEqual(inspectionInterval({ number: '126', name: 'x', type: 'kran' }), { months: 6, hours: 500, km: null });
+  assert.deepEqual(inspectionInterval({ number: '194', name: 'Tadano/Demag AC 30', type: 'kran' }), { months: 6, hours: 500, km: null });
+  assert.deepEqual(inspectionInterval({ number: '337', name: 'Mercedes-Benz SZM Actros', type: 'lkw' }), { months: 12, hours: null, km: 30000 });
+  assert.deepEqual(inspectionInterval({ number: '754', name: 'VW Caddy', type: 'pkw' }), { months: 12, hours: null, km: 30000 });
+  assert.deepEqual(inspectionInterval({ number: '480', name: 'Auflieger', type: 'anhaenger' }), { months: 12, hours: 1000, km: null });
 });
 
 test('Nächste Inspektion: fällig im Monat, Stunden mit gemeldetem Stand', () => {
@@ -131,7 +133,27 @@ test('Aktueller Stundenstand aus Meldungen und Reparaturberichten', () => {
   const last = lastInspection(db, '1036');
   assert.equal(last.date, '2026-07-15');
   const cur = currentHours(db, v, last);
-  assert.deepEqual(cur, { uw: { value: 1350, date: '2026-11-25' }, ow: { value: 2300, date: '2026-11-20' } });
+  assert.deepEqual(cur, { uw: { value: 1350, date: '2026-11-25' }, ow: { value: 2300, date: '2026-11-20' }, km: { value: 23780, date: '2026-09-10' } });
   const n = nextInspection(last, v, '2026-12-04', cur);
   assert.deepEqual(n.hours.map((h) => [h.key, h.due, h.remaining]), [['uw', 2229, 879], ['ow', 3024, 724]]);
+});
+
+test('PKW/LKW: jährlich oder 30.000 km, Kilometerstand aus Meldung und Reparaturbericht', () => {
+  const now = '2026-10-01T08:00:00.000Z';
+  const uid = db.prepare(`INSERT INTO users (username, display_name, role, password_hash, created_at, updated_at) VALUES ('k', 'K', 'fahrer', 'x', ?, ?)`).run(now, now).lastInsertRowid;
+  const vid = db.prepare(`INSERT INTO vehicles (number, name, plate, type, active, created_at, updated_at) VALUES ('754', 'VW Caddy', '', 'pkw', 1, ?, ?)`).run(now, now).lastInsertRowid;
+  const v = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vid);
+  const rep = db.prepare('INSERT INTO legacy_repairs (vehicle_number, date, description, mileage_km, operating_hours) VALUES (?, ?, ?, ?, ?)');
+  rep.run('754', '2026-09-07', 'Insp. PKW ID.:754 | KM:224877 | Datum:07.09.2026 | Gewechselt', 224877, null);
+  rep.run('754', '2026-10-20', 'Bremsen vorne erneuert', 231500, null);
+  db.prepare(`INSERT INTO reports (number, vehicle_id, reporter_id, readiness, description, odometer_km, status, created_at, updated_at)
+    VALUES (9101, ?, ?, 'kann_warten', 'x', 252100, 'neu', '2026-11-30T08:00:00.000Z', '2026-11-30T08:00:00.000Z')`).run(vid, uid);
+  const last = lastInspection(db, '754');
+  const cur = currentHours(db, v, last);
+  assert.deepEqual(cur, { km: { value: 252100, date: '2026-11-30' } });
+  const n = nextInspection(last, v, '2026-12-04', cur);
+  assert.equal(n.due_month, '2027-09');
+  assert.equal(n.interval_km, 30000);
+  assert.deepEqual(n.hours, []);
+  assert.deepEqual(n.km, { due: 254877, current: 252100, current_date: '2026-11-30', remaining: 2777 });
 });

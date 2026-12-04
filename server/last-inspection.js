@@ -95,11 +95,12 @@ export function lastInspection(db, fileKey) {
 // ID 174, ID 020, ID 126 und den AC-Kranen (AC 30, AC 40 …).
 const HALF_YEAR_IDS = new Set(['174', '020', '126']);
 
-/** @returns {{months:number, hours:number}} */
+/** PKW und LKW: jährlich oder nach 30.000 km (keine Stunden). @returns {{months:number, hours:number|null, km:number|null}} */
 export function inspectionInterval(vehicle) {
+  if (vehicle?.type === 'pkw' || vehicle?.type === 'lkw') return { months: 12, hours: null, km: 30000 };
   const short = HALF_YEAR_IDS.has(String(vehicle?.number ?? '').trim())
     || (vehicle?.type === 'kran' && /(?<![a-zäöüß])AC\s?\d/i.test(vehicle?.name ?? ''));
-  return short ? { months: 6, hours: 500 } : { months: 12, hours: 1000 };
+  return short ? { months: 6, hours: 500, km: null } : { months: 12, hours: 1000, km: null };
 }
 
 const textOf = (row) => row.description || String(row.description_html ?? '').replace(/<[^>]+>/g, ' ');
@@ -108,7 +109,8 @@ const textOf = (row) => row.description || String(row.description_html ?? '').re
  * Aktuelle Stundenstände seit der letzten Inspektion: aus den Mängelmeldungen (Feld Betriebsstunden)
  * und den späteren Einträgen der Reparaturhistorie (Stundenfeld oder Text). Eine Angabe ohne Kürzel
  * gehört zu dem Zähler (UW/OW), dessen Stand bei der Inspektion sie als höchsten erreicht hat.
- * @returns {Record<string, {value:number, date:string}>}  Schlüssel: hours | uw | ow
+ * Dazu der Kilometerstand (Schlüssel km) aus Meldungen und dem Kilometerfeld der Reparaturhistorie.
+ * @returns {Record<string, {value:number, date:string}>}  Schlüssel: hours | uw | ow | km
  */
 export function currentHours(db, vehicle, last) {
   const out = {};
@@ -124,17 +126,23 @@ export function currentHours(db, vehicle, last) {
     const key = keys.find((k) => value >= base[k]);
     if (key) put(key, value, date);
   };
-  for (const r of db.prepare(`SELECT operating_hours, substr(created_at, 1, 10) AS date FROM reports
-    WHERE vehicle_id = ? AND operating_hours IS NOT NULL AND status <> 'abgelehnt' AND substr(created_at, 1, 10) >= ?`).all(vehicle.id, last.date)) {
+  const km = (value, date) => {
+    if (value == null || last.mileage_km == null || value < last.mileage_km || value > last.mileage_km + 300000) return;
+    if (!out.km || value > out.km.value) out.km = { value, date };
+  };
+  for (const r of db.prepare(`SELECT operating_hours, odometer_km, substr(created_at, 1, 10) AS date FROM reports
+    WHERE vehicle_id = ? AND status <> 'abgelehnt' AND substr(created_at, 1, 10) >= ?`).all(vehicle.id, last.date)) {
     loose(r.operating_hours, r.date);
+    km(r.odometer_km, r.date);
   }
-  for (const r of db.prepare(`SELECT date, description, description_html, operating_hours FROM legacy_repairs
+  for (const r of db.prepare(`SELECT date, description, description_html, operating_hours, mileage_km FROM legacy_repairs
     WHERE vehicle_number = ? AND date >= ? AND id <> ?`).all(vehicle.file_key ?? vehicle.number, last.date, last.id)) {
     const h = hoursFromText(textOf(r));
     if (h.uw != null) put('uw', h.uw, r.date);
     if (h.ow != null) put('ow', h.ow, r.date);
     const plain = r.operating_hours ?? h.hours;
     if (![h.uw, h.ow, h.total].includes(plain)) loose(plain, r.date);
+    km(r.mileage_km, r.date);
   }
   return out;
 }
@@ -159,7 +167,7 @@ export function nextInspection(last, vehicle, today, current = {}) {
     months = idx - (Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1);
   }
   const base = { hours: last.operating_hours, uw: last.hours_uw, ow: last.hours_ow };
-  const hours = Object.keys(base).filter((k) => base[k] != null).map((k) => {
+  const hours = !iv.hours ? [] : Object.keys(base).filter((k) => base[k] != null).map((k) => {
     const due = base[k] + iv.hours;
     const cur = current[k] ?? null;
     return {
@@ -168,5 +176,11 @@ export function nextInspection(last, vehicle, today, current = {}) {
       remaining: cur ? due - cur.value : null,
     };
   });
-  return { interval_months: iv.months, interval_hours: iv.hours, due_month: dueMonth, months, hours };
+  let km = null;
+  if (iv.km && last.mileage_km != null) {
+    const due = last.mileage_km + iv.km;
+    const cur = current.km ?? null;
+    km = { due, current: cur?.value ?? null, current_date: cur?.date ?? null, remaining: cur ? due - cur.value : null };
+  }
+  return { interval_months: iv.months, interval_hours: iv.hours, interval_km: iv.km, due_month: dueMonth, months, hours, km };
 }
