@@ -152,6 +152,7 @@ async function mountFile(root, route, ctx, vehicleId) {
     const maxArea = Math.max(1, ...file.area_stats.map((a) => a.total));
     const ob = file.onboarding;
     const mayOnboard = ctx.has('fahrzeuge_anlegen') || ctx.has('fahrzeuge_verwalten');
+    const li = file.last_inspection;
     const obCard = ob && !ob.completed
       ? html`<div class="card insp-alert ob-alert"><strong>📥 Unterlagen unvollständig:</strong> ${ob.done} von ${ob.total} Pflicht-Unterlagen eingelesen${ob.busy ? ' (Aufbereitung läuft)' : ''}.
           ${mayOnboard ? html`<a href="#/einlesen/${x.id}">Unterlagen nachreichen</a>` : ''}</div>`
@@ -174,6 +175,14 @@ async function mountFile(root, route, ctx, vehicleId) {
           ${file.models.length ? html`<dt>Herstellerdaten</dt><dd>${file.models.join(', ')}</dd>` : ''}
           ${mayOnboard ? html`<dt>Unterlagen</dt><dd><a href="#/einlesen/${x.id}">${ob ? (ob.completed ? '✓ eingelesen – Checkliste ansehen' : 'Checkliste öffnen') : 'Schaltplan, BMK, Anleitungen einlesen …'}</a></dd>` : ''}
         </dl>
+        <h2>Letzte Inspektion</h2>
+        ${li ? html`<dl class="kv">
+          <dt>Datum</dt><dd>${li.date ? fmtYmd(li.date) : '–'}</dd>
+          <dt>Kilometer</dt><dd>${li.mileage_km != null ? `${fmtNum(li.mileage_km)} km` : '–'}</dd>
+          <dt>Betriebsstunden</dt><dd>${li.operating_hours != null ? `${fmtNum(li.operating_hours)} h` : '–'}</dd>
+        </dl>
+        <p class="small muted">Aus der Reparaturhistorie. <a href="#/fahrzeug/${x.id}/historie">Eintrag ansehen</a></p>`
+          : html`<p class="muted">Keine Inspektion in der Reparaturhistorie gefunden.</p>`}
       </section>
       <section class="card">
         <h2>Offene Aufträge</h2>

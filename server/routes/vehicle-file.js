@@ -1,5 +1,6 @@
 // Fahrzeugseite (Fahrer: Status aller Mängel) und Fahrzeugakte (Werkstatt: Historie,
 // Datenblatt, Dokumente, Fehlercodes, Schaltplan, Bauteile, Handbücher).
+import { lastInspection } from '../last-inspection.js';
 import { Router } from 'express';
 import { can, requirePerm, requireUser } from '../auth.js';
 import { HttpError, id, notFound, number, oneOf, text } from '../http.js';
@@ -139,6 +140,7 @@ export function vehicleFileRoutes({ db, config }) {
         manuals: docs.filter((d) => !d.document.startsWith('schaltplan')).length,
       },
       area_stats: areaStats,
+      last_inspection: lastInspection(db, nr),
       sync: syncInfo(db),
     });
   });
