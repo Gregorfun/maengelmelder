@@ -153,6 +153,8 @@ async function mountFile(root, route, ctx, vehicleId) {
     const ob = file.onboarding;
     const mayOnboard = ctx.has('fahrzeuge_anlegen') || ctx.has('fahrzeuge_verwalten');
     const li = file.last_inspection;
+    const liHours = li ? [['Betriebsstunden', li.operating_hours], ['Betriebsstunden UW', li.hours_uw],
+      ['Betriebsstunden OW', li.hours_ow], ['Betriebsstunden gesamt', li.hours_total]].filter(([, value]) => value != null) : [];
     const obCard = ob && !ob.completed
       ? html`<div class="card insp-alert ob-alert"><strong>📥 Unterlagen unvollständig:</strong> ${ob.done} von ${ob.total} Pflicht-Unterlagen eingelesen${ob.busy ? ' (Aufbereitung läuft)' : ''}.
           ${mayOnboard ? html`<a href="#/einlesen/${x.id}">Unterlagen nachreichen</a>` : ''}</div>`
@@ -179,7 +181,8 @@ async function mountFile(root, route, ctx, vehicleId) {
         ${li ? html`<dl class="kv">
           <dt>Datum</dt><dd>${li.date ? fmtYmd(li.date) : '–'}</dd>
           <dt>Kilometer</dt><dd>${li.mileage_km != null ? `${fmtNum(li.mileage_km)} km` : '–'}</dd>
-          <dt>Betriebsstunden</dt><dd>${li.operating_hours != null ? `${fmtNum(li.operating_hours)} h` : '–'}</dd>
+          ${liHours.length ? liHours.map(([label, value]) => html`<dt>${label}</dt><dd>${fmtNum(value)} h</dd>`)
+            : html`<dt>Betriebsstunden</dt><dd>–</dd>`}
         </dl>
         <p class="small muted">Aus der Reparaturhistorie. <a href="#/fahrzeug/${x.id}/historie">Eintrag ansehen</a></p>`
           : html`<p class="muted">Keine Inspektion in der Reparaturhistorie gefunden.</p>`}

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { openDb } from '../server/db.js';
-import { isInspectionText, lastInspection } from '../server/last-inspection.js';
+import { hoursFromText, isInspectionText, lastInspection } from '../server/last-inspection.js';
 
 let dir; let db;
 before(() => {
@@ -56,4 +56,32 @@ test('Service zählt, fehlende Werte bleiben leer, ohne Treffer null', () => {
   assert.equal(li.operating_hours, null);
   assert.equal(lastInspection(db, '044'), null);
   assert.equal(lastInspection(db, '999'), null);
+});
+
+test('Betriebsstunden aus dem Text: Bh, UW, OW, Std., h', () => {
+  const h = (t) => hoursFromText(t);
+  assert.deepEqual(h('Ges.h: 7016h Typ: LTM 1090-4.2 | Id: 1030 | Km:36916 | Bh UW:2348 | Bh OW:4668 Arbeit'), { uw: 2348, ow: 4668, total: 7016, hours: null });
+  assert.deepEqual(h('1000 Bh Insp. AC30 #0194 Km: 125 901 Bh: 16 947 Datum:11.-22.09.2023'), { uw: null, ow: null, total: null, hours: 16947 });
+  assert.deepEqual(h('Insp. ID:249 Km: 64945. Std.:3455 Datum:10.10.2025'), { uw: null, ow: null, total: null, hours: 3455 });
+  assert.deepEqual(h('15.10.2026 111573Km. 6031Bh. 500 h Unterwagen | Erneuert'), { uw: 6031, ow: null, total: null, hours: null });
+  assert.deepEqual(h('26.09.2025 7722h 1000 h Oberwagen | Erneuert'), { uw: null, ow: 7722, total: null, hours: null });
+  assert.deepEqual(h('09.08.2019 99542 Km 13443h - 1000std. insp. und rep.'), { uw: null, ow: null, total: null, hours: 13443 });
+  assert.deepEqual(h('31.10.2026 44207km 2776h / OW: 5335h - Inspektion'), { uw: 2776, ow: 5335, total: null, hours: null });
+  assert.deepEqual(h('25.05.2021 UW: 6225Km 383h / OW : 795h Ges. 1178h Inspektion'), { uw: 383, ow: 795, total: 1178, hours: null });
+  assert.deepEqual(h('05.08.16 75 574 Km U.W. 9 624 h 500 h Insp.'), { uw: 9624, ow: null, total: null, hours: null });
+  assert.deepEqual(h('11.08.2023 O.W. 6379 h 1000h Insp.'), { uw: null, ow: 6379, total: null, hours: null });
+  assert.deepEqual(h('08.-09.05.14 57226 Km 7176 h 1000h Insp. Nächste 500h Insp. 7700h -Motor Öl'), { uw: null, ow: null, total: null, hours: 7176 });
+  assert.deepEqual(h('Insp. PKW ID.:754 | KM:224877 | Datum:07.09.2026'), { uw: null, ow: null, total: null, hours: null });
+  assert.deepEqual(h('21.-22.08.2015 500 h -Motoröl und Filter gewechselt'), { uw: null, ow: null, total: null, hours: null });
+});
+
+test('Stunden aus dem Text ergänzen das leere Stundenfeld', () => {
+  db.prepare('INSERT INTO legacy_repairs (vehicle_number, date, description, mileage_km, operating_hours) VALUES (?, ?, ?, ?, ?)')
+    .run('1030', '2025-12-01', 'Inspektion Ges.h: 7016h | Km:36916 | Bh UW:2348 | Bh OW:4668', 36916, null);
+  const li = lastInspection(db, '1030');
+  assert.equal(li.hours_uw, 2348);
+  assert.equal(li.hours_ow, 4668);
+  assert.equal(li.hours_total, 7016);
+  assert.equal(li.operating_hours, null);
+  assert.equal(lastInspection(db, '337').operating_hours, 9113); // gepflegtes Feld bleibt
 });
