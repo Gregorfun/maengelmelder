@@ -92,8 +92,8 @@ export function lastInspection(db, fileKey) {
 
 // ---------------------------------------------------------------- Nächste Inspektion
 // Regel der Werkstatt: jährlich oder nach 1000 Betriebsstunden. Halbjährlich oder nach 500 h bei
-// ID 174, ID 020 und den AC-Kranen (AC 30, AC 40 …).
-const HALF_YEAR_IDS = new Set(['174', '020']);
+// ID 174, ID 020, ID 126 und den AC-Kranen (AC 30, AC 40 …).
+const HALF_YEAR_IDS = new Set(['174', '020', '126']);
 
 /** @returns {{months:number, hours:number}} */
 export function inspectionInterval(vehicle) {

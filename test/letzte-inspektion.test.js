@@ -90,6 +90,7 @@ test('Intervall: jährlich/1000 h, halbjährlich/500 h bei 174, 020 und AC-Krane
   assert.deepEqual(inspectionInterval({ number: '1030', name: 'Liebherr LTM 1090-4.2', type: 'kran' }), { months: 12, hours: 1000 });
   assert.deepEqual(inspectionInterval({ number: '174', name: 'Spierings AT 6', type: 'kran' }), { months: 6, hours: 500 });
   assert.deepEqual(inspectionInterval({ number: '020', name: 'Grove GMK 3060 L', type: 'kran' }), { months: 6, hours: 500 });
+  assert.deepEqual(inspectionInterval({ number: '126', name: 'x', type: 'kran' }), { months: 6, hours: 500 });
   assert.deepEqual(inspectionInterval({ number: '194', name: 'Tadano/Demag AC 30', type: 'kran' }), { months: 6, hours: 500 });
   assert.deepEqual(inspectionInterval({ number: '337', name: 'Mercedes-Benz SZM Actros', type: 'lkw' }), { months: 12, hours: 1000 });
 });
