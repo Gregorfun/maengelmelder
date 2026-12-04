@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { openDb } from '../server/db.js';
-import { hoursFromText, isInspectionText, lastInspection } from '../server/last-inspection.js';
+import { hoursFromText, inspectionInterval, isInspectionText, lastInspection, nextInspection } from '../server/last-inspection.js';
 
 let dir; let db;
 before(() => {
@@ -84,4 +84,29 @@ test('Stunden aus dem Text ergänzen das leere Stundenfeld', () => {
   assert.equal(li.hours_total, 7016);
   assert.equal(li.operating_hours, null);
   assert.equal(lastInspection(db, '337').operating_hours, 9113); // gepflegtes Feld bleibt
+});
+
+test('Intervall: jährlich/1000 h, halbjährlich/500 h bei 174, 020 und AC-Kranen', () => {
+  assert.deepEqual(inspectionInterval({ number: '1030', name: 'Liebherr LTM 1090-4.2', type: 'kran' }), { months: 12, hours: 1000 });
+  assert.deepEqual(inspectionInterval({ number: '174', name: 'Spierings AT 6', type: 'kran' }), { months: 6, hours: 500 });
+  assert.deepEqual(inspectionInterval({ number: '020', name: 'Grove GMK 3060 L', type: 'kran' }), { months: 6, hours: 500 });
+  assert.deepEqual(inspectionInterval({ number: '194', name: 'Tadano/Demag AC 30', type: 'kran' }), { months: 6, hours: 500 });
+  assert.deepEqual(inspectionInterval({ number: '337', name: 'Mercedes-Benz SZM Actros', type: 'lkw' }), { months: 12, hours: 1000 });
+});
+
+test('Nächste Inspektion: Datum, Resttage und Stundenstände', () => {
+  const ltm = { number: '1030', name: 'Liebherr LTM 1090-4.2', type: 'kran' };
+  const last = { date: '2026-09-25', operating_hours: null, hours_uw: 2744, hours_ow: 5273 };
+  const n = nextInspection(last, ltm, '2026-12-04');
+  assert.equal(n.due_date, '2027-09-25');
+  assert.equal(n.days, 295);
+  assert.equal(n.due_hours_uw, 3744);
+  assert.equal(n.due_hours_ow, 6273);
+  assert.equal(n.due_hours, null);
+  const ac = nextInspection({ date: '2026-05-07', operating_hours: 19443, hours_uw: null, hours_ow: null }, { number: '194', name: 'Tadano/Demag AC 30', type: 'kran' }, '2026-12-04');
+  assert.equal(ac.due_date, '2026-11-07');
+  assert.equal(ac.days, -27);
+  assert.equal(ac.due_hours, 19943);
+  assert.equal(nextInspection({ date: '2026-08-31', operating_hours: null, hours_uw: null, hours_ow: null }, { number: '174', name: 'Spierings AT 6', type: 'kran' }, '2026-12-04').due_date, '2027-02-28');
+  assert.equal(nextInspection(null, ltm, '2026-12-04'), null);
 });

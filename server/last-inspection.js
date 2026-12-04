@@ -89,3 +89,44 @@ export function lastInspection(db, fileKey) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------- Nächste Inspektion
+// Regel der Werkstatt: jährlich oder nach 1000 Betriebsstunden. Halbjährlich oder nach 500 h bei
+// ID 174, ID 020 und den AC-Kranen (AC 30, AC 40 …).
+const HALF_YEAR_IDS = new Set(['174', '020']);
+
+/** @returns {{months:number, hours:number}} */
+export function inspectionInterval(vehicle) {
+  const short = HALF_YEAR_IDS.has(String(vehicle?.number ?? '').trim())
+    || (vehicle?.type === 'kran' && /(?<![a-zäöüß])AC\s?\d/i.test(vehicle?.name ?? ''));
+  return short ? { months: 6, hours: 500 } : { months: 12, hours: 1000 };
+}
+
+function addMonths(ymd, months) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, last));
+  return first.toISOString().slice(0, 10);
+}
+
+/**
+ * Fälligkeit der nächsten Inspektion aus der letzten: Datum + Intervall, Stundenstände + Intervall.
+ * @param {string} today  heutiges Datum (JJJJ-MM-TT)
+ */
+export function nextInspection(last, vehicle, today) {
+  if (!last) return null;
+  const iv = inspectionInterval(vehicle);
+  const plus = (h) => (h == null ? null : h + iv.hours);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(last.date ?? '');
+  const due = valid ? addMonths(last.date, iv.months) : null;
+  return {
+    interval_months: iv.months,
+    interval_hours: iv.hours,
+    due_date: due,
+    days: due ? Math.round((Date.parse(due) - Date.parse(today)) / 86400000) : null,
+    due_hours: plus(last.operating_hours),
+    due_hours_uw: plus(last.hours_uw),
+    due_hours_ow: plus(last.hours_ow),
+  };
+}

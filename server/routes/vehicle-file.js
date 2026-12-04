@@ -1,13 +1,13 @@
 // Fahrzeugseite (Fahrer: Status aller Mängel) und Fahrzeugakte (Werkstatt: Historie,
 // Datenblatt, Dokumente, Fehlercodes, Schaltplan, Bauteile, Handbücher).
-import { lastInspection } from '../last-inspection.js';
+import { lastInspection, nextInspection } from '../last-inspection.js';
 import { Router } from 'express';
 import { can, requirePerm, requireUser } from '../auth.js';
 import { HttpError, id, notFound, number, oneOf, text } from '../http.js';
 import { kbGeneration } from '../kb-import.js';
 import { ONBOARDING_DONE } from '../../public/js/constants.js';
 import { notify } from '../notify.js';
-import { addOrderEvent, getVehicle, likePattern, listOrders, listReports } from '../services.js';
+import { addOrderEvent, berlinDate, getVehicle, likePattern, listOrders, listReports } from '../services.js';
 import {
   codesInText, componentName, documentsForVehicle, errorScope, kbModels, modelsForVehicle, sheetTitle,
   syncInfo, trainingDocuments,
@@ -110,6 +110,7 @@ export function vehicleFileRoutes({ db, config }) {
       WHERE r.vehicle_id = ? AND r.status <> 'abgelehnt'
       GROUP BY ra.area ORDER BY total DESC`).all(new Date(Date.now() - 365 * DAY).toISOString(), v.id);
     const m = inList(models);
+    const lastInsp = lastInspection(db, nr);
     const scope = errorScope(db, v, models);
     const job = db.prepare('SELECT id, completed_at FROM onboarding_jobs WHERE vehicle_id = ?').get(v.id);
     const jobDocs = job ? db.prepare('SELECT status FROM onboarding_docs WHERE job_id = ? AND required = 1').pluck().all(job.id) : [];
@@ -140,7 +141,7 @@ export function vehicleFileRoutes({ db, config }) {
         manuals: docs.filter((d) => !d.document.startsWith('schaltplan')).length,
       },
       area_stats: areaStats,
-      last_inspection: lastInspection(db, nr),
+      last_inspection: lastInsp ? { ...lastInsp, next: nextInspection(lastInsp, v, berlinDate()) } : null,
       sync: syncInfo(db),
     });
   });

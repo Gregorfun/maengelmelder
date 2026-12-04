@@ -155,6 +155,11 @@ async function mountFile(root, route, ctx, vehicleId) {
     const li = file.last_inspection;
     const liHours = li ? [['Betriebsstunden', li.operating_hours], ['Betriebsstunden UW', li.hours_uw],
       ['Betriebsstunden OW', li.hours_ow], ['Betriebsstunden gesamt', li.hours_total]].filter(([, value]) => value != null) : [];
+    const nx = li?.next;
+    const nxHours = nx ? [['', nx.due_hours], ['UW ', nx.due_hours_uw], ['OW ', nx.due_hours_ow]].filter(([, value]) => value != null) : [];
+    const nextBadge = (days) => (days < 0
+      ? html`<span class="badge badge-red">seit ${-days} ${days === -1 ? 'Tag' : 'Tagen'} überfällig</span>`
+      : html`<span class="badge badge-${days <= 30 ? 'orange' : 'green'}">${days === 0 ? 'heute' : `in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`}</span>`);
     const obCard = ob && !ob.completed
       ? html`<div class="card insp-alert ob-alert"><strong>📥 Unterlagen unvollständig:</strong> ${ob.done} von ${ob.total} Pflicht-Unterlagen eingelesen${ob.busy ? ' (Aufbereitung läuft)' : ''}.
           ${mayOnboard ? html`<a href="#/einlesen/${x.id}">Unterlagen nachreichen</a>` : ''}</div>`
@@ -175,7 +180,6 @@ async function mountFile(root, route, ctx, vehicleId) {
           <dt>Standort</dt><dd>${x.location || '–'}</dd>
           ${x.notes ? html`<dt>Notizen</dt><dd class="pre">${x.notes}</dd>` : ''}
           ${file.models.length ? html`<dt>Herstellerdaten</dt><dd>${file.models.join(', ')}</dd>` : ''}
-          ${mayOnboard ? html`<dt>Unterlagen</dt><dd><a href="#/einlesen/${x.id}">${ob ? (ob.completed ? '✓ eingelesen – Checkliste ansehen' : 'Checkliste öffnen') : 'Schaltplan, BMK, Anleitungen einlesen …'}</a></dd>` : ''}
         </dl>
         <h2>Letzte Inspektion</h2>
         ${li ? html`<dl class="kv">
@@ -183,6 +187,9 @@ async function mountFile(root, route, ctx, vehicleId) {
           <dt>Kilometer</dt><dd>${li.mileage_km != null ? `${fmtNum(li.mileage_km)} km` : '–'}</dd>
           ${liHours.length ? liHours.map(([label, value]) => html`<dt>${label}</dt><dd>${fmtNum(value)} h</dd>`)
             : html`<dt>Betriebsstunden</dt><dd>–</dd>`}
+          ${nx ? html`<dt>Nächste fällig</dt><dd>${nx.due_date ? html`${fmtYmd(nx.due_date)} ${nextBadge(nx.days)}` : '–'}
+            ${nxHours.length ? html`<div class="small muted">oder bei ${nxHours.map(([label, value]) => `${label}${fmtNum(value)} h`).join(' / ')}</div>` : ''}
+            <div class="small muted">${nx.interval_months === 6 ? 'halbjährlich' : 'jährlich'} oder alle ${fmtNum(nx.interval_hours)} h</div></dd>` : ''}
         </dl>
         <p class="small muted">Aus der Reparaturhistorie. <a href="#/fahrzeug/${x.id}/historie">Eintrag ansehen</a></p>`
           : html`<p class="muted">Keine Inspektion in der Reparaturhistorie gefunden.</p>`}
