@@ -188,7 +188,7 @@ describe('Mechaniker', () => {
     assert.equal((await req('m1', 'GET', `/api/vehicles/${vid}/file`)).status, 200);
     assert.equal((await req('m1', 'GET', `/api/vehicles/${vid}/history`)).status, 200);
     assert.equal((await req('m1', 'POST', `/api/vehicles/${vid}/repairs`, { date: '2026-12-01', description: 'x' })).status, 403);
-    assert.equal((await req('m1', 'GET', '/api/vehicles')).status, 403);
+    assert.equal((await req('m1', 'GET', '/api/vehicles')).status, 200); // Fahrzeug suchen ohne QR-Code
     const own = await req('m1', 'POST', '/api/reports', { vehicle_id: vid, areas: ['bremsen'], readiness: 'nicht', description: 'Bremse zieht schief' });
     assert.equal(own.status, 201);
   });

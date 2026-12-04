@@ -70,6 +70,21 @@ describe('Voreinstellung', () => {
   });
 });
 
+describe('Fahrzeugliste', () => {
+  test('Mechaniker finden Fahrzeuge ohne QR-Code (nur aktive), Fahrer und Dispo nicht', async () => {
+    const t = new Date().toISOString();
+    const add = db.prepare('INSERT INTO vehicles (number, name, plate, type, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?)');
+    add.run('L-01', 'LTM 1090-4.2', 'SO-FB 1090', 'kran', 1, t, t);
+    add.run('L-02', 'Alter Kran', '', 'kran', 0, t, t);
+    const m = await req('m1', 'GET', '/api/vehicles?all=1');
+    assert.equal(m.status, 200);
+    assert.deepEqual(m.data.vehicles.map((v) => v.number), ['L-01']);
+    assert.deepEqual((await req('w1', 'GET', '/api/vehicles?all=1')).data.vehicles.map((v) => v.number), ['L-01', 'L-02']);
+    assert.equal((await req('f1', 'GET', '/api/vehicles')).status, 403);
+    assert.equal((await req('d1', 'GET', '/api/vehicles')).status, 403);
+  });
+});
+
 describe('Matrix ändern', () => {
   test('Mechaniker bekommt „alle Aufträge bearbeiten“ – „Werkstatt sehen“ kommt automatisch dazu, wirkt sofort', async () => {
     assert.equal((await req('m1', 'GET', '/api/orders/board')).status, 403);

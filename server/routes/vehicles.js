@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import QRCode from 'qrcode';
-import { requirePerm } from '../auth.js';
+import { can, requirePerm } from '../auth.js';
 import { HttpError, bool, id, notFound, number, oneOf, text, vehicleNumber } from '../http.js';
 import { getVehicle, listVehicles, nowIso } from '../services.js';
 import { importFleet } from '../fleet.js';
@@ -21,9 +21,10 @@ export default function vehicleRoutes({ db, config, logger }) {
   const creator = requirePerm('fahrzeuge_anlegen', 'fahrzeuge_verwalten');
 
   // Fahrzeugliste nur für Werkstatt/Admin – Fahrer wählen per QR-Code oder Kennzeichen (/vehicles/lookup)
-  // Fahrzeugliste auch für Prüffristen-Bearbeiter (Auswahl beim Anlegen)
-  r.get('/', requirePerm('werkstatt_sehen', 'pruef_bearbeiten', 'fahrzeuge_verwalten', 'fahrzeuge_anlegen'), (req, res) => {
-    const includeInactive = bool(req.query.all);
+  // Fahrzeugliste auch für Prüffristen-Bearbeiter (Auswahl beim Anlegen) und Mechaniker (Fahrzeugakte ohne QR-Code finden)
+  r.get('/', requirePerm('werkstatt_sehen', 'pruef_bearbeiten', 'fahrzeuge_verwalten', 'fahrzeuge_anlegen', 'akte_sehen'), (req, res) => {
+    // Inaktive nur für die Werkstatt – die Akte eines inaktiven Fahrzeugs öffnet sich ohnehin nur dort
+    const includeInactive = bool(req.query.all) && ['werkstatt_sehen', 'pruef_bearbeiten', 'fahrzeuge_verwalten', 'fahrzeuge_anlegen'].some((p) => can(req.user, p));
     res.json({ vehicles: listVehicles(db, { includeInactive }) });
   });
 

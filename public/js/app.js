@@ -9,6 +9,7 @@ import * as workshopView from './views/workshop.js';
 import * as adminView from './views/admin.js';
 import * as accountView from './views/account.js';
 import * as vehicleView from './views/vehicle.js';
+import * as vehiclesView from './views/vehicles.js';
 import * as dispoView from './views/dispo.js';
 import * as calendarView from './views/calendar.js';
 import * as myOrdersView from './views/my-orders.js';
@@ -29,6 +30,8 @@ const ROUTES = {
   pruefungen: { view: inspectionsView, show: (h) => h('pruef_sehen'), label: 'Prüffristen', badge: true },
   // Checkliste „Neues Fahrzeug einlesen“: kein eigener Menüpunkt, erreichbar über Verwaltung → Fahrzeuge (und Links)
   einlesen: { view: onboardingView, show: (h) => h('fahrzeuge_anlegen') || h('fahrzeuge_verwalten'), label: 'Fahrzeug einlesen', hidden: true },
+  // Mechaniker ohne Werkstatt-Bereich: Fahrzeug suchen, auch ohne QR-Code (Werkstatt hat dafür den Reiter „Fahrzeuge“)
+  fahrzeuge: { view: vehiclesView, show: (h) => h('akte_sehen') && !h('werkstatt_sehen'), label: 'Fahrzeuge' },
   schulung: { view: trainingView, show: (h) => h('akte_sehen') && !h('werkstatt_sehen'), label: 'Schulung' },
   // Werkstattleiter (Fahrzeuge anlegen) sehen dort nur den Reiter „Fahrzeuge“; Zähler = offene Unterlagen-Checklisten
   verwaltung: { view: adminView, show: (h) => h('verwaltung') || h('fahrzeuge_verwalten') || h('fahrzeuge_anlegen'), label: 'Verwaltung', badge: true },
