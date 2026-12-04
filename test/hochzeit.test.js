@@ -261,7 +261,7 @@ describe('Dispo: Bericht, Terminvorschlag, Bestätigung', () => {
     assert.equal(f.status, 200);
     assert.equal(f.data.header.id_nr, '1003');
     assert.equal(f.data.header.km_stand, '51.234');
-    assert.match(f.data.body, /^\d\. \d\d\.\d\d\.\d{4} – Motor \/ Antrieb: Motor springt nicht an$/m);
+    assert.match(f.data.body, /^\d\. Motor \/ Antrieb: Motor springt nicht an$/m);
   });
 
   test('Nur-PDF liefert die ausgefüllte Firmenvorlage', async () => {

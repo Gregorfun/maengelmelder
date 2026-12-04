@@ -183,7 +183,7 @@ export default function dispoRoutes({ db, config, logger }) {
       id_nr: v.number,
       km_stand: km ? km.toLocaleString('de-DE') : '',
     };
-    const body = reports.map((x, i) => `${i + 1}. ${fmtYmd(berlinDate(new Date(x.created_at)))} – ${x.areas.map((a) => labelOf(AREAS, a)).join(', ')}: ${x.description.replace(/\s+/g, ' ').trim()}`).join('\n');
+    const body = reports.map((x, i) => `${i + 1}. ${x.areas.map((a) => labelOf(AREAS, a)).join(', ')}: ${x.description.replace(/\s+/g, ' ').trim()}`).join('\n');
     const photos = reports.flatMap((x) => x.files.filter((f) => PDF_IMAGE.test(f.mime)).map((f) => ({ id: f.id, report: x.number, name: f.name })));
     const active = db.prepare(`SELECT id, status FROM dispo_requests WHERE vehicle_id = ? AND status IN ('offen','terminiert') ORDER BY id DESC`).all(v.id);
     // Geschätzte Dauer der offenen Aufträge des Fahrzeugs als Vorschlag

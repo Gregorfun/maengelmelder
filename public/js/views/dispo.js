@@ -157,7 +157,7 @@ export async function mount(root, route, ctx) {
     current = f;
     const v = f.vehicle;
     const subject = `Mängelbericht ${v.number}${v.plate ? ` – ${v.plate}` : ''}`;
-    const mailBody = `Hallo,\n\nim Anhang der Mängelbericht zu ${v.number}${v.plate ? ` (${v.plate})` : ''}.\n\nViele Grüße\n${ctx.user.display_name}`;
+    const mailBody = `Hallo,\n\nim Anhang der Mängelbericht zu ${v.number}${v.plate ? ` (${v.plate})` : ''}.\n\nGruß Gregor`;
     setHtml(root, html`<section class="page wide">
       <p><a href="#/fahrzeug/${v.id}">← Fahrzeugakte ${v.number}</a></p>
       <div class="page-head"><h1>Mängelbericht für die Dispo – ${v.number} <small class="muted">${v.name}</small></h1></div>
